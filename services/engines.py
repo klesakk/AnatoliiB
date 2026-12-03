@@ -1,16 +1,20 @@
 import asyncio, json, os, time
 import requests
 
-import db, solana_client
-import services.trading as T
-import services.rug as Rug
+import db
+import services.ton as ton
+import services.ton_trading as TT
 import services.tokeninfo as TI
+import services.limits as L
 
-PROFILES = "https://api.dexscreener.com/token-profiles/latest/v1"
+GECKO_NEW = "https://api.geckoterminal.com/api/v2/networks/ton/new_pools"
+TONAPI = "https://tonapi.io"
 SNIPE = os.path.join("data", "snipe.json")
 COPY = os.path.join("data", "copy.json")
-WSOL = "So11111111111111111111111111111111111111112"
-RESERVE = 5_000_000
+NANO = 1_000_000_000
+RESERVE = 30_000_000
+NATIVE_TON = "EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c"
+
 
 def _load(path: str) -> dict:
     try:
@@ -19,175 +23,387 @@ def _load(path: str) -> dict:
     except Exception:
         return {}
 
-async def _say(bot, uid: int, text: str):
+
+async def _say(bot, uid: int, text: str, kb=None):
     try:
-        await bot.send_message(uid, text)
+        await bot.send_message(uid, text, reply_markup=kb)
     except Exception:
         pass
 
-def _first_wallet(c, client_id: int):
-    return c.execute("SELECT * FROM wallets WHERE client_id = ? ORDER BY id LIMIT 1",
-                     (client_id,)).fetchone()
+
+def _first_ton(c, client_id: int):
+    rows = c.execute(
+        "SELECT * FROM wallets WHERE client_id = ? AND COALESCE(chain, 'sol') = 'ton'",
+        (client_id,)).fetchall()
+    if not rows:
+        return None
+    if len(rows) == 1:
+        return rows[0]
+    best, top = rows[0], -1.0
+    for r in rows:
+        try:
+            b = ton.balance(r["address"])
+        except Exception:
+            b = 0.0
+        if b > top:
+            best, top = r, b
+    return best
+
 
 def _max_pos(c, client_id: int) -> int:
     r = c.execute("SELECT max_position_lamports FROM limits WHERE client_id = ?",
                   (client_id,)).fetchone()
-    return r["max_position_lamports"] if r and r["max_position_lamports"] else 200_000_000
+    return int(r["max_position_lamports"] or 0) if r and r["max_position_lamports"] else 200_000_000
 
-async def _buy(bot, cfg, slip, uid: int, mint: str, amount: int, tag: str) -> None:
+
+DIVS = "━━━━━━━━━━━━"
+
+
+def _esc(v) -> str:
+    return str(v or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _fail(tag: str, head: str, why: str) -> str:
+    return f"⚠️ <b>{tag} не прошёл</b>\n{DIVS}\n{head}\n<i>{_esc(why)}</i>"
+
+
+def _one_kb(label: str, data: str):
+    from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=label, callback_data=data)]])
+
+
+def _hit_kb(mint: str, pid: int):
+    from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
+    rows = [[InlineKeyboardButton(text="📈 график",
+                                  url="https://dexscreener.com/ton/%s" % mint),
+             InlineKeyboardButton(text="🃏 карточка", callback_data="res:%s" % mint)]]
+    if pid:
+        rows.append([InlineKeyboardButton(text="📊 позиция", callback_data="pr:%d" % pid)])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def _hit_text(tag: str, mint: str, amt: int, info: dict, sig: str) -> str:
+    pair = info.get("pair") or {}
+    sym = _esc(info.get("symbol") or "?")[:24]
+    name = _esc(info.get("name") or "")[:48]
+    head = "🎯 <b>снайп</b>" if tag == "снайп" else "📡 <b>копия сделки</b>"
+    out = [head, DIVS,
+           f"💎 <b>{sym}</b>" + (f" · <i>{name}</i>" if name else ""),
+           f"<code>{mint}</code>", DIVS]
+    if pair:
+        out.append(f"цена <b>${TI.price(pair.get('priceUsd'))}</b>")
+        liq = (pair.get("liquidity") or {}).get("usd")
+        if liq:
+            out.append(f"ликвидность <b>${TI.compact(liq)}</b>")
+    out.append(f"вход <b>{amt / NANO:g} TON</b>")
+    out.append("<i>сделка целевого кошелька повторена</i>" if tag == "копия"
+               else "<i>свежий пул, следи за ценой</i>")
+    out.append(DIVS)
+    if sig:
+        out.append(f'<a href="https://tonviewer.com/message/{sig}">транзакция</a>')
+    return "\n".join(out)
+
+
+async def _buy_ton(bot, cfg, uid: int, mint: str, nano: int, tag: str,
+                   liq: float = 0.0, dex: str = "") -> None:
     def work():
         c = db.connect(cfg.db_path)
         try:
             cl = c.execute("SELECT * FROM clients WHERE telegram_id = ?", (uid,)).fetchone()
             if not cl:
                 return None
-            w = _first_wallet(c, cl["id"])
+            w = _first_ton(c, cl["id"])
             if not w:
                 return ("nowallet",)
-            amt = min(amount, _max_pos(c, cl["id"]))
-            rpc = solana_client.connect(cfg.rpc_url)
-            sol = solana_client.sol_balance(rpc, w["address"])
-            if amt + RESERVE > int(sol * solana_client.LAMPORTS):
-                return ("low", sol)
-            sig, _ = T.buy(c, cfg, w["id"], mint, amt, slip)
-            return ("ok", sig, amt)
+            amt = min(int(nano), _max_pos(c, cl["id"]))
+            if amt <= 0:
+                return None
+            try:
+                bal = int(ton.balance(w["address"]) * NANO)
+            except Exception:
+                return ("low", 0.0)
+            if amt + RESERVE > bal:
+                return ("low", bal / NANO)
+            try:
+                L.check_daily(c, cl["id"], amt)
+            except Exception as e:
+                return ("limit", str(e)[:90])
+            slip = 1000 if liq and liq < 1000 else 500
+            if dex == "stonks-pump":
+                print("buy curve", mint[:10], amt, flush=True)
+                r = TT.buy_curve(c, cfg, w["id"], mint, amt, slip)
+            else:
+                omni = False
+                for _try in range(3):
+                    try:
+                        TT.quote_buy(mint, amt, slip)
+                        break
+                    except Exception as e:
+                        msg = str(e)
+                        if "1010" in msg:
+                            omni = True
+                            break
+                        if "1015" in msg and amt > 3_000_000:
+                            amt = amt // 2
+                            continue
+                        if _try >= 2:
+                            return ("skip", msg[:70])
+                print("buy", "omni" if omni else "ston", mint[:10], amt, flush=True)
+                if omni:
+                    try:
+                        r = TT.buy_omni(c, cfg, w["id"], mint, amt, slip)
+                    except Exception as e:
+                        return ("skip", "omni: " + ((str(e) or repr(e))[:60]))
+                else:
+                    r = TT.buy(c, cfg, w["id"], mint, amt, slip)
+            got = int(r.get("filled") or r.get("out_raw") or 0)
+            c.execute(
+                "INSERT INTO positions (wallet_id, mint, amount_raw, amount_start,"
+                " spent_lamports, spent_start, status) VALUES (?,?,?,?,?,?,'open')",
+                (w["id"], mint, got, got, amt, amt))
+            c.commit()
+            pid = c.execute("SELECT last_insert_rowid()").fetchone()[0]
+            return ("ok", r.get("hash") or r["wallet"], amt, pid)
         finally:
             c.close()
 
     try:
         res = await asyncio.to_thread(work)
     except Exception as e:
-        await _say(bot, uid, f"⚠️ {tag}: сделка не прошла — {str(e)[:110]}")
+        why = str(e) or repr(e)
+        print("buy fail", mint[:10], why[:160], flush=True)
+        await _say(bot, uid, _fail(tag, "сделка не прошла", why[:110]),
+                   _one_kb("меню", "m:main"))
         return
     if not res:
         return
     if res[0] == "nowallet":
-        await _say(bot, uid, f"⚠️ {tag}: нет кошелька")
+        await _say(bot, uid, _fail(tag, "нет TON-кошелька",
+                                   "заведи кошелёк в разделе «Мои кошельки»"),
+                   _one_kb("кошельки", "m:wal"))
         return
     if res[0] == "low":
-        await _say(bot, uid, f"⚠️ {tag}: мало SOL ({res[1]:.5f})")
+        await _say(bot, uid, _fail(tag, "мало TON",
+                                   f"на балансе {res[1]:.4f}, нужно {int(nano) / NANO:g} + газ"),
+                   _one_kb("кошельки", "m:wal"))
+        return
+    if res[0] == "limit":
+        await _say(bot, uid, _fail(tag, "лимит не пускает", res[1]),
+                   _one_kb("лимиты", "m:lim"))
+        return
+    if res[0] == "skip":
+        print("skip", mint, res[1])
         return
     sig, amt = res[1], res[2]
-    link = f"https://dexscreener.com/solana/{mint}"
-    if sig == "paper":
-        await _say(bot, uid, f"⚡️ {tag} · бумажно {amt / solana_client.LAMPORTS:g} SOL\n{link}")
-    else:
-        await _say(bot, uid, f"⚡️ {tag} · {amt / solana_client.LAMPORTS:g} SOL\n{link}\n"
-                             f"https://solscan.io/tx/{sig}")
+    pid = res[3] if len(res) > 3 else 0
+    info = {}
+    try:
+        info = await asyncio.to_thread(TI.fetch, mint)
+    except Exception:
+        pass
+    await _say(bot, uid, _hit_text(tag, mint, amt, info, sig), _hit_kb(mint, pid))
 
-# ---------------------------------------------------------------- снайпы
+
+async def _new_pools() -> list[dict]:
+    def get():
+        r = requests.get(GECKO_NEW, params={"page": 1}, timeout=10,
+                         headers={"Accept": "application/json"})
+        if r.status_code != 200:
+            return []
+        return ((r.json() or {}).get("data")) or []
+
+    rows = await asyncio.to_thread(get)
+    out = []
+    for p in rows:
+        at = p.get("attributes") or {}
+        rel = (((p.get("relationships") or {}).get("base_token") or {}).get("data")) or {}
+        tid = rel.get("id") or ""
+        if "_" not in tid:
+            continue
+        mint = tid.split("_", 1)[1]
+        if mint == NATIVE_TON:
+            continue
+        _dx = ((((p.get("relationships") or {}).get("dex") or {}).get("data")) or {}).get("id") or ""
+        out.append({"mint": mint, "liq": float(at.get("reserve_in_usd") or 0), "dex": _dx})
+    return out
+
+
+def _has_open(cfg, uid: int, mint: str) -> bool:
+    c = db.connect(cfg.db_path)
+    try:
+        cl = c.execute("SELECT id FROM clients WHERE telegram_id = ?", (uid,)).fetchone()
+        if not cl:
+            return False
+        r = c.execute("SELECT 1 FROM positions WHERE status = 'open' AND mint = ?"
+                      " AND wallet_id IN (SELECT id FROM wallets WHERE client_id = ?)"
+                      " LIMIT 1", (mint, cl["id"])).fetchone()
+        return bool(r)
+    finally:
+        c.close()
+
+
+def _same_addr(a, b) -> bool:
+    try:
+        return ton.raw(a) == ton.raw(b)
+    except Exception:
+        return (a or "") == (b or "")
+
+
+def _spent(acts: list, tgt: str) -> bool:
+    for a in acts:
+        if a.get("JettonSwap"):
+            return True
+        src = (((a.get("JettonTransfer") or {}).get("sender") or {}).get("address")) or ""
+        if not src:
+            continue
+        try:
+            if _same_addr(src, tgt):
+                return True
+        except Exception:
+            continue
+    return False
+
+
 async def snipe_loop(bot, cfg, slip: int):
-    seen: set[str] = set()
+    try:
+        await asyncio.to_thread(TT.quote_buy,
+                                "EQAvlWFDxGF2lXm67y4yzC17wYKD9A0guwPkMs1gOsM__NOT",
+                                30_000_000, 300)
+        print("router probe ok")
+    except Exception as e:
+        print("router probe fail:", e)
+    seen: dict[str, float] = {}
+    bought: set[str] = set()
     while True:
         try:
             data = await asyncio.to_thread(_load, SNIPE)
             active = {int(k): v for k, v in data.items() if v.get("on")}
             if active:
-                r = await asyncio.to_thread(lambda: requests.get(PROFILES, timeout=10))
-                items = (r.json() if r.status_code == 200 else []) or []
-                for it in items:
-                    if it.get("chainId") != "solana":
+                for p in await _new_pools():
+                    mint = p["mint"]
+                    now = time.time()
+                    if mint in bought:
                         continue
-                    mint = it.get("tokenAddress")
-                    if not mint or mint in seen:
+                    born = seen.get(mint)
+                    if born and now - born > 2700:
                         continue
-                    seen.add(mint)
+                    seen[mint] = born or now
                     if len(seen) > 4000:
-                        seen = set(list(seen)[-2000:])
+                        for _k in sorted(seen, key=seen.get)[:2000]:
+                            seen.pop(_k, None)
                     try:
-                        await _snipe_mint(bot, cfg, slip, mint, active)
+                        info = await asyncio.to_thread(TI.fetch, mint)
+                        pair = info.get("pair") or {}
+                        liq = float((pair.get("liquidity") or {}).get("usd") or 0) or p["liq"]
+                        if pair:
+                            kind, _ = TI.verdict(info)
+                            if kind == "bad":
+                                continue
+                        for uid, u in active.items():
+                            if liq < int(u.get("min_liq", 300)):
+                                continue
+                            if await asyncio.to_thread(_has_open, cfg, uid, mint):
+                                continue
+                            await _buy_ton(bot, cfg, uid, mint,
+                                           int(u.get("amount", 10_000_000)), "снайп", liq,
+                                           p.get("dex", ""))
+                        bought.add(mint)
                     except Exception as e:
                         print("snipe item:", e)
         except Exception as e:
             print("snipe loop:", e)
         await asyncio.sleep(25)
 
-async def _snipe_mint(bot, cfg, slip: int, mint: str, active: dict):
-    info = await asyncio.to_thread(TI.fetch, mint)
-    pair = info.get("pair") or {}
-    liq = float((pair.get("liquidity") or {}).get("usd") or 0)
-    if not pair or liq <= 0:
-        return
-    created = float(pair.get("pairCreatedAt") or 0) / 1000
-    if created and time.time() - created > 86400:
-        return
-    kind, _ = TI.verdict(info)
-    if kind == "bad":
-        return
-    for uid, u in active.items():
-        if liq < int(u.get("min_liq", 8000)):
+
+_seen_ev: dict[int, set[str]] = {}
+_seen_tgt: dict[int, str] = {}
+
+
+async def _ton_buys(addr: str, seen: set[str]) -> list[str]:
+    def get():
+        r = requests.get(f"{TONAPI}/v2/accounts/{addr}/events",
+                         params={"limit": 10}, timeout=10)
+        if r.status_code != 200:
+            print("copy http", r.status_code, flush=True)
+            return []
+        return (r.json() or {}).get("events") or []
+
+    evs = await asyncio.to_thread(get)
+    out = []
+    for e in evs:
+        eid = e.get("event_id")
+        if not eid or eid in seen:
             continue
-        await _buy(bot, cfg, slip, uid, mint, int(u.get("amount", 10_000_000)), "снайп")
-
-# ---------------------------------------------------------------- копитрейдинг
-_seen_sigs: dict[int, set[str]] = {}
-
-def _new_buys(rpc, target: str, seen: set[str]) -> list[str]:
-    res = rpc.call("getSignaturesForAddress", [target, {"limit": 12}])
-    sigs = [s["signature"] for s in (res.get("result") or [])]
-    fresh = [s for s in sigs if s not in seen]
-    seen.update(sigs)
+        seen.add(eid)
+        acts = e.get("actions") or []
+        if not _spent(acts, addr):
+            continue
+        for a in acts:
+            js = a.get("JettonSwap") or {}
+            if not js.get("ton_in"):
+                continue
+            m = ((js.get("jetton_master_out") or {}).get("address")) or ""
+            if not m:
+                continue
+            try:
+                m = ton.addr_friendly(m)
+            except Exception:
+                pass
+            out.append(m)
     if len(seen) > 400:
         for _ in range(len(seen) - 200):
             seen.pop()
-    out = []
-    for sig in fresh:
-        try:
-            tx = rpc.call("getTransaction",
-                          [sig, {"encoding": "jsonParsed", "maxSupportedTransactionVersion": 0}])
-            meta = ((tx.get("result") or {}).get("meta") or {})
-            pre = {(b["mint"], b.get("owner")): float(b["uiTokenAmount"]["uiAmount"] or 0)
-                   for b in (meta.get("preTokenBalances") or [])}
-            for b in (meta.get("postTokenBalances") or []):
-                if b.get("owner") != target:
-                    continue
-                mint = b["mint"]
-                if mint == WSOL:
-                    continue
-                post = float(b["uiTokenAmount"]["uiAmount"] or 0)
-                if post > pre.get((mint, target), 0.0):
-                    out.append(mint)
-        except Exception:
-            continue
     return out
+
 
 async def copy_loop(bot, cfg, slip: int):
     while True:
         try:
             data = await asyncio.to_thread(_load, COPY)
             for k, v in list(data.items()):
-                target = v.get("target")
+                target = (v.get("target") or "").strip()
                 if not target:
                     continue
                 uid = int(k)
-                seen = _seen_sigs.setdefault(uid, set())
+                seen = _seen_ev.setdefault(uid, set())
+                if _seen_tgt.get(uid) != target:
+                    seen.clear()
+                    _seen_tgt[uid] = target
                 first = not seen
-                rpc = solana_client.connect(cfg.rpc_url)
-                mints = await asyncio.to_thread(_new_buys, rpc, target, seen)
-                if first or not mints:
+                mints = await _ton_buys(target, seen)
+                print("copy", target[:8], len(mints), flush=True)
+                if first:
+                    await _say(bot, uid, ("👀 слежу за <code>%s…</code>" + chr(10)
+                                          + "<i>в истории %d покупок, жду следующую</i>")
+                               % (target[:8], len(mints)))
                     continue
-                pct = int(v.get("pct", 5))
-                for mint in mints[:2]:
-                    def size():
-                        c = db.connect(cfg.db_path)
-                        try:
-                            cl = c.execute("SELECT * FROM clients WHERE telegram_id = ?", (uid,)).fetchone()
-                            if not cl:
-                                return 0
-                            w = _first_wallet(c, cl["id"])
-                            if not w:
-                                return 0
-                            sol = solana_client.sol_balance(rpc, w["address"])
-                            amt = int(sol * solana_client.LAMPORTS * pct / 100) - RESERVE
-                            return max(0, min(amt, _max_pos(c, cl["id"])))
-                        finally:
-                            c.close()
+                if not mints:
+                    continue
+                pct = max(1, int(v.get("pct", 5)))
+
+                def size():
+                    c = db.connect(cfg.db_path)
                     try:
-                        amt = await asyncio.to_thread(size)
-                    except Exception:
-                        continue
-                    if amt >= 5_000_000:
-                        await _buy(bot, cfg, slip, uid, mint, amt, "копия")
+                        cl = c.execute("SELECT * FROM clients WHERE telegram_id = ?", (uid,)).fetchone()
+                        if not cl:
+                            return 0
+                        w = _first_ton(c, cl["id"])
+                        if not w:
+                            return 0
+                        bal = int(ton.balance(w["address"]) * NANO)
+                        amt = int(max(0, bal - RESERVE) * pct / 100)
+                        return max(0, min(amt, _max_pos(c, cl["id"])))
+                    finally:
+                        c.close()
+
+                try:
+                    amt = await asyncio.to_thread(size)
+                except Exception:
+                    continue
+                if amt >= 5_000_000:
+                    for mint in mints[:1]:
+                        await _buy_ton(bot, cfg, uid, mint, amt, "копия")
         except Exception as e:
             print("copy loop:", e)
-        await asyncio.sleep(20)
+        await asyncio.sleep(45)

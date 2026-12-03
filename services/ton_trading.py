@@ -45,6 +45,11 @@ class SwapError(RuntimeError):
 def _phrase(conn, cfg, wallet_id):
     row = conn.execute("SELECT * FROM wallets WHERE id = ?", (wallet_id,)).fetchone()
     if row is None:
+        a = conn.execute("SELECT * FROM wallet_archive WHERE id = ?", (wallet_id,)).fetchone()
+        if a is not None:
+            row = dict(a)
+            row.setdefault("version", "")
+    if row is None:
         raise LookupError("кошелёк не найден")
     aad = wallet.aad_for(row["client_id"], row["address"], row["derivation_index"], row["key_version"])
     return row, vault.unseal(cfg.master_key, row["salt"], row["nonce"], row["ct"], aad).decode()
@@ -367,6 +372,124 @@ def buy(conn, cfg, wallet_id, mint, nano, slip_bps=SLIP_BPS):
     return res
 
 
+def buy_omni(conn, cfg, wallet_id, mint, nano, slip_bps=300):
+    import asyncio
+    from pytoniq_core import Cell
+    import services.omniston as OM
+
+    row, phrase = _phrase(conn, cfg, wallet_id)
+    if (row["chain"] or "sol") != "ton":
+        raise SwapError("кошелёк не TON")
+    msgs = asyncio.run(OM.build_swap(mint, int(nano), row["address"],
+                                     max(300, int(slip_bps or 300))))
+    total = sum(int(m["value"]) for m in msgs)
+    have = int(ton.balance(row["address"]) * NANO)
+    if have < total + 5_000_000:
+        raise SwapError("мало TON: %.4f, нужно %.4f" % (have / NANO, (total + 5_000_000) / NANO))
+    hashes = []
+    for m in msgs:
+        payload = Cell.one_from_boc(bytes.fromhex(m["payload"]))
+        hashes.append(_send(phrase, row["derivation_index"], m["to"], int(m["value"]),
+                            payload, row["version"] or "", reserve=1_000_000))
+    return {"hash": hashes[0] if hashes else "", "wallet": row["address"]}
+
+
+CURVE_BUY = 0xcc1a97ae
+_PRESALE = {}
+
+
+def presale_of(mint: str) -> str:
+    if mint in _PRESALE:
+        return _PRESALE[mint]
+    out = ""
+    cand = []
+    try:
+        r = requests.get("https://tonapi.io/v2/accounts/%s/events" % mint,
+                         params={"limit": 15}, timeout=8)
+        if r.status_code == 200:
+            for e in (r.json() or {}).get("events") or []:
+                for a in e.get("actions") or []:
+                    op = ((a.get("SmartContractExec") or {}).get("operation") or "")
+                    if "Buy" not in op:
+                        continue
+                    bt = a.get("base_transactions") or []
+                    if bt:
+                        cand.append(bt[0])
+                    if len(cand) >= 4:
+                        break
+                if len(cand) >= 4:
+                    break
+    except Exception:
+        pass
+    for h in cand:
+        try:
+            t = requests.get("https://tonapi.io/v2/blockchain/transactions/%s" % h,
+                             timeout=8).json()
+            dst = (t.get("in_msg") or {}).get("destination") or {}
+        except Exception:
+            continue
+        if not dst.get("address") or dst.get("is_wallet"):
+            continue
+        try:
+            out = ton.addr_friendly(dst["address"])
+        except Exception:
+            out = dst["address"]
+        break
+    _PRESALE[mint] = out
+    return out
+
+
+def buy_curve(conn, cfg, wallet_id, mint, nano, slip_bps=0):
+    from pytoniq_core import begin_cell
+
+    row, phrase = _phrase(conn, cfg, wallet_id)
+    if (row["chain"] or "sol") != "ton":
+        raise SwapError("кошелёк не TON")
+    value = int(nano) + 130_000_000
+    have = int(ton.balance(row["address"]) * NANO)
+    if have < value + 5_000_000:
+        raise SwapError("мало TON: %.4f, нужно %.4f" % (have / NANO, (value + 5_000_000) / NANO))
+    try:
+        base = token_balance(row["address"], mint)
+    except Exception:
+        base = 0
+    to = presale_of(mint)
+    if not to:
+        raise SwapError("нет контракта пресейла")
+    min_out = 1
+    try:
+        rt = requests.get("https://tonapi.io/v2/rates",
+                          params={"tokens": mint, "currencies": "ton"}, timeout=6).json()
+        px = ((((rt.get("rates") or {}).get(mint) or {}).get("prices") or {}).get("TON"))
+        dec = 9
+        try:
+            jm = requests.get("https://tonapi.io/v2/jettons/%s" % mint, timeout=6).json()
+            dec = int(((jm.get("metadata") or {}).get("decimals")) or 9)
+        except Exception:
+            pass
+        if px and float(px) > 0:
+            min_out = max(1, int((int(nano) / NANO) / float(px) * (10 ** dec) * 0.9))
+    except Exception:
+        pass
+    print("curve min", mint, min_out, "value", value)
+    qid = int(time.time() * 1000) & 0x7FFFFFFFFFFFFFFF
+    body = (begin_cell().store_uint(CURVE_BUY, 32).store_uint(qid, 64)
+            .store_coins(int(nano)).store_coins(int(min_out)).end_cell())
+    print("curve body", body.to_boc().hex())
+    h = _send(phrase, row["derivation_index"], to, value, body,
+              row["version"] or "", reserve=1_000_000)
+    got = 0
+    for _ in range(4):
+        time.sleep(2.5)
+        try:
+            got = token_balance(row["address"], mint) - base
+        except Exception:
+            continue
+        if got > 0:
+            break
+    return {"hash": h, "wallet": row["address"], "filled": got, "out_raw": got}
+
+
 def quote_sell(mint, amount_raw, slip_bps=SLIP_BPS):
     _u = int(slip_bps or 0)
     slip_bps = 500 if _u <= 0 else min(_u, 2000)
@@ -431,5 +554,12 @@ def sell_pct(conn, cfg, wallet_id, mint, pct, slip_bps=SLIP_BPS):
     have = token_balance(row["address"], mint)
     if have <= 0:
         raise SwapError("на кошельке нет этого токена")
-    amount = have if pct >= 100 else have * pct // 100
+    pr = conn.execute(
+        "SELECT amount_raw FROM positions WHERE wallet_id = ? AND mint = ?"
+        " AND status = 'open' ORDER BY id DESC LIMIT 1", (wallet_id, mint)).fetchone()
+    pos_amt = int((pr["amount_raw"] if pr else 0) or 0)
+    base = min(pos_amt, have) if pos_amt > 0 else have
+    amount = base if pct >= 100 else max(1, base * pct // 100)
+    if amount > have:
+        amount = have
     return sell(conn, cfg, wallet_id, mint, amount, slip_bps)

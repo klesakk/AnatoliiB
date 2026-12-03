@@ -174,13 +174,29 @@ def resolve(mint: str, net: str = "solana") -> str:
         _RC[key] = (time.time(), out)
     return out
 
+_SUB = str.maketrans("0123456789", "₀₁₂₃₄₅₆₇₈₉")
+
+
 def _pxf(v):
-    v = float(v or 0)
-    if v >= 1000:
-        return "{:,.0f}".format(v)
-    if v >= 1:
-        return "%.3g" % v
-    return ("%.6f" % v).rstrip("0").rstrip(".") or "0"
+    """Подпись цены: компактно для крупных, подстрочные нули для пыли."""
+    try:
+        v = float(v or 0)
+    except (TypeError, ValueError):
+        return "—"
+    if v == 0:
+        return "0"
+    sign = "-" if v < 0 else ""
+    av = abs(v)
+    if av >= 1000:
+        return f"{sign}{av:,.0f}"
+    if av >= 1:
+        return f"{sign}{av:.3g}"
+    if av >= 0.001:
+        return (f"{sign}{av:.6f}").rstrip("0").rstrip(".")
+    frac = f"{av:.18f}".split(".")[1]
+    zeros = len(frac) - len(frac.lstrip("0"))
+    sig = frac.lstrip("0")[:4].rstrip("0") or "0"
+    return f"{sign}0.0{str(zeros).translate(_SUB)}{sig}"
 
 
 def _compact(v):
@@ -213,70 +229,97 @@ def _shade(w: int, h: int):
 def exit_png(pct: int, pnl_pct: float, spent: float, worth: float, unit: str,
              sym: str, sig: str, name: str = "", img_url: str = "",
              w: int = 1000, h: int = 1000) -> str:
-    from PIL import ImageEnhance
+    import os
+    from PIL import ImageEnhance, ImageFilter
     ok = pnl_pct >= 0
-    acc = (46, 204, 113) if ok else (231, 76, 60)
-    soft = (150, 160, 175)
-    white = (240, 244, 248)
+    acc = (52, 231, 149) if ok else (255, 86, 106)
+    soft = (158, 170, 186)
+    white = (244, 248, 252)
     img = _shade(w, h)
     avatar = None
-    if img_url:
+    _src = None
+    try:
+        _p = _model()
+        if _p:
+            _src = Image.open(_p).convert("RGB")
+    except Exception:
+        _src = None
+    if _src is None and img_url:
         try:
             rq = requests.get(img_url, timeout=10)
             if rq.status_code == 200:
-                src = Image.open(io.BytesIO(rq.content)).convert("RGB")
-                bg = _cover(src, w, h)
-                bg = ImageEnhance.Brightness(bg).enhance(0.42)
-                bg = ImageEnhance.Color(bg).enhance(1.25)
-                img = Image.blend(img, bg, 0.82)
-                avatar = _cover(src, 128, 128)
+                _src = Image.open(io.BytesIO(rq.content)).convert("RGB")
+        except Exception:
+            _src = None
+    if _src is not None:
+        try:
+            bg = _cover(_src, w, h)
+            bg = ImageEnhance.Brightness(bg).enhance(0.40)
+            bg = ImageEnhance.Color(bg).enhance(1.35)
+            img = Image.blend(img, bg, 0.90)
+            avatar = _cover(_src, 150, 150)
         except Exception:
             avatar = None
-    from PIL import ImageFilter
-    vig = Image.radial_gradient("L").resize((w, h)).point(lambda v: 255 - int(v * 0.55))
-    img = Image.composite(Image.new("RGB", (w, h), (0, 0, 0)), img, vig.point(lambda v: int(v * 0.9)))
+
+    grad = Image.new("L", (w, 1))
+    for x in range(w):
+        grad.putpixel((x, 0), int(238 * (1 - x / w) ** 1.1))
+    img = Image.composite(Image.new("RGB", (w, h), (3, 5, 9)), img, grad.resize((w, h)))
+    bot = Image.linear_gradient("L").resize((w, 420))
+    img.paste(Image.new("RGB", (w, 420), (3, 5, 9)), (0, h - 420), bot)
+
     glow = Image.new("RGB", (w, h), (0, 0, 0))
-    gd = ImageDraw.Draw(glow)
-    gd.ellipse([w // 2 - 330, 330, w // 2 + 330, 540], fill=tuple(c // 2 for c in acc))
-    glow = glow.filter(ImageFilter.GaussianBlur(90))
-    img = Image.blend(img, Image.blend(img, glow, 0.55), 0.5)
-    top = Image.linear_gradient("L").resize((w, 240))
-    img.paste(Image.new("RGB", (w, 240), (4, 6, 10)), (0, 0), top.point(lambda v: 255 - v))
-    bot = Image.linear_gradient("L").resize((w, 260))
-    img.paste(Image.new("RGB", (w, 260), (4, 6, 10)), (0, h - 260), bot)
+    ImageDraw.Draw(glow).ellipse([-120, 300, 640, 620], fill=tuple(int(c * 0.55) for c in acc))
+    img = Image.blend(img, Image.blend(img, glow.filter(ImageFilter.GaussianBlur(120)), 0.5), 0.55)
     d = ImageDraw.Draw(img)
-    d.rectangle([0, 0, 8, h], fill=acc)
-    d.rectangle([w - 8, 0, w, h], fill=acc)
 
-    ax, ay = 60, 66
+    d.rectangle([0, 0, 10, h], fill=acc)
+    d.rectangle([w - 4, 0, w, h], fill=tuple(int(c * 0.5) for c in acc))
+
+    d.text((64, 58), "PUMPRADAR", font=_f(22, True), fill=(150, 162, 180))
+    d.text((64 + d.textlength("PUMPRADAR", font=_f(22, True)) + 14, 58),
+           "· ТЕРМИНАЛ", font=_f(22), fill=(96, 108, 124))
+
+    chip = "ЗАКРЫТО %d%%" % pct
+    cw = d.textlength(chip, font=_f(19, True))
+    d.rounded_rectangle([w - 64 - cw - 34, 48, w - 64, 96], radius=24, fill=acc)
+    d.text((w - 64 - cw - 17, 58), chip, font=_f(19, True), fill=(6, 10, 14))
+
+    ay = 150
     if avatar is not None:
-        mask = Image.new("L", (128, 128), 0)
-        ImageDraw.Draw(mask).ellipse([0, 0, 128, 128], fill=255)
-        img.paste(avatar, (ax, ay), mask)
-        d.ellipse([ax, ay, ax + 128, ay + 128], outline=(60, 70, 84), width=2)
+        m2 = Image.new("L", (150, 150), 0)
+        ImageDraw.Draw(m2).ellipse([0, 0, 150, 150], fill=255)
+        img.paste(avatar, (64, ay), m2)
+        d.ellipse([64, ay, 214, ay + 150], outline=acc, width=3)
     else:
-        d.ellipse([ax, ay, ax + 128, ay + 128], fill="#161d26")
-        d.text((ax + 64, ay + 60), (sym or "?")[:1].upper(), font=_f(52, True),
-               fill=white, anchor="mm")
+        d.ellipse([64, ay, 214, ay + 150], fill="#141c26", outline=acc, width=3)
+        d.text((139, ay + 72), (sym or "?")[:1].upper(), font=_f(64, True), fill=white, anchor="mm")
 
-    d.text((ax + 152, ay + 22), (name or sym or "?")[:26], font=_f(32, True), fill=white)
-    d.text((ax + 152, ay + 74), "%s · закрыто %d%%" % (sym, pct), font=_f(20), fill=soft)
+    d.text((240, ay + 20), (name or sym or "?")[:22], font=_f(34, True), fill=white)
+    d.text((240, ay + 78), "%s/TON" % (sym or "?"), font=_f(22), fill=soft)
 
-    d.text((w // 2, 330), "PnL", font=_f(22), fill=soft, anchor="mm")
-    d.text((w // 2, 430), "%+.2f%%" % pnl_pct, font=_f(132, True), fill=acc, anchor="mm")
+    d.text((64, 336), "РЕЗУЛЬТАТ ПОЗИЦИИ", font=_f(19), fill=soft)
+    txt = "%+.2f%%" % pnl_pct
+    sz = 168
+    while sz > 70 and d.textlength(txt, font=_f(sz, True)) > w - 150:
+        sz -= 8
+    d.text((58, 372), txt, font=_f(sz, True), fill=acc)
+    _dl = worth - spent
+    d.text((64, 372 + sz + 16), "%s%.6f %s" % ("+" if _dl >= 0 else "−", abs(_dl), unit),
+           font=_f(38, True), fill=white)
 
-    bw, bh, by = 400, 150, 600
-    for i, (label, val) in enumerate((("вход", spent), ("выход", worth))):
-        x0 = 60 + i * (bw + 80)
-        d.rounded_rectangle([x0, by, x0 + bw, by + bh], radius=24, fill="#12181f")
-        d.text((x0 + 28, by + 26), label, font=_f(20), fill=soft)
-        d.text((x0 + 28, by + 74), "%.6f %s" % (val, unit), font=_f(34, True), fill=white)
+    py = 762
+    d.rounded_rectangle([56, py, w - 56, py + 148], radius=28, fill="#0d141c",
+                        outline="#1d2735", width=2)
+    for i, (lab, val) in enumerate((("ВХОД", "%.6f %s" % (spent, unit)),
+                                    ("ИТОГО", "%.6f %s" % (worth, unit)))):
+        cx = 88 + i * 430
+        d.text((cx, py + 26), lab, font=_f(17), fill=soft)
+        d.text((cx, py + 58), val, font=_f(30, True), fill=white)
 
-    d.line([60, h - 150, w - 60, h - 150], fill="#20293a")
-    tail = (sig[:26] + "…") if (sig and sig != "paper") else "paper"
-    d.text((60, h - 118), tail, font=_f(19), fill=(110, 122, 138))
-    d.text((w - 60, h - 118), "PumpRadar", font=_f(24, True), fill=acc, anchor="ra")
-    d.text((w - 60, 70), "PUMPRADAR", font=_f(17, True), fill=(120, 132, 150), anchor="ra")
+    d.text((64, h - 74), (sig[:30] + "…") if (sig and sig != "paper") else "paper",
+           font=_f(18), fill=(112, 124, 140))
+    d.text((w - 64, h - 74), "t.me/pumprdr_bot", font=_f(20, True), fill=acc, anchor="ra")
 
     os.makedirs("data/charts", exist_ok=True)
     path = os.path.join("data/charts", "exit_%s_%d.png" % ((sym or "x").replace("/", "_"), int(time.time() * 1000)))
@@ -325,7 +368,7 @@ def _qr(text: str, size: int = 320):
 
 def _chart_foot(d, w, h, sym, soft):
     d.rectangle([0, h - 30, w, h], fill="#0e141b")
-    d.text((22, h - 22), "PumpRadar · %s · %s" % (sym, time.strftime("%H:%M:%S")),
+    d.text((22, h - 22), "PumpRadar · %s · %s" % (sym, _hms()),
            font=_f(13), fill=soft)
     d.text((w - 22, h - 22), "торгуй без комиссий", font=_f(13, True),
            fill=(46, 204, 113), anchor="ra")
@@ -333,7 +376,7 @@ def _chart_foot(d, w, h, sym, soft):
 
 def _chart_foot(d, w, h, sym, soft):
     d.rectangle([0, h - 30, w, h], fill="#0e141b")
-    d.text((22, h - 22), "PumpRadar · %s · %s" % (sym, time.strftime("%H:%M:%S")),
+    d.text((22, h - 22), "PumpRadar · %s · %s" % (sym, _hms()),
            font=_f(13), fill=soft)
     d.text((w - 22, h - 22), "торгуй без комиссий", font=_f(13, True),
            fill=(46, 204, 113), anchor="ra")
@@ -350,9 +393,17 @@ def _kf2(v):
     return "%.0f" % v
 
 
+def _num(v: float) -> str:
+    if v >= 1000:
+        return "{:,.0f}".format(v).replace(",", " ")
+    if v >= 1:
+        return "{:,.4f}".format(v)
+    return _pxf(v)
+
+
 def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: float = 0.0,
               spent: float = 0.0, worth: float = 0.0, w: int = 1000, h: int = 760,
-              info: dict = None) -> str:
+              info: dict = None, tz: int = 180, tokens: float = 0.0) -> str:
     import os
     from PIL import ImageDraw, ImageFilter
     os.makedirs("data/charts", exist_ok=True)
@@ -365,17 +416,9 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
     img = Image.blend(img, glow.filter(ImageFilter.GaussianBlur(170)), 0.55)
     d = ImageDraw.Draw(img)
     d.rectangle([0, 0, 7, h], fill=acc)
-    d.rectangle([0, 0, w, 96], fill="#0b1119")
+    d.rectangle([0, 0, w, 108], fill="#0b1119")
 
-    def _px(v):
-        v = float(v or 0)
-        if v <= 0:
-            return "—"
-        if v >= 1:
-            return "%.4f" % v
-        if v >= 0.0001:
-            return "%.6f" % v
-        return ("%.10f" % v).rstrip("0")
+    _px = _pxf
     head = ("%s/TON" % (sym or "?"))[:20]
     lbl = {"5": "5м", "15": "15м", "60": "1ч", "240": "6ч"}.get(tf, tf + "м")
     d.text((40, 22), head, font=_f(40, True), fill=white)
@@ -386,7 +429,9 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
     d.ellipse([40, 78, 50, 88], fill=acc)
     d.text((58, 70), "LIVE", font=_f(15, True), fill=acc)
     d.text((w - 40, 22), "%+.2f%%" % pnl, font=_f(46, True), fill=acc, anchor="ra")
-    d.text((w - 40, 74), "потрачено %.4f · сейчас %.4f TON" % (spent, worth), font=_f(17), fill=soft, anchor="ra")
+    d.text((w - 40, 70), "потрачено %.4f · сейчас %.4f TON" % (spent, worth), font=_f(17), fill=soft, anchor="ra")
+    if tokens:
+        d.text((w - 40, 92), "в позиции %s" % _num(tokens), font=_f(16, True), fill=(206, 218, 232), anchor="ra")
 
     cs = [x for x in list(data or [])[-120:] if isinstance(x, dict) and x.get("c")]
     vals = [float(c["c"]) for c in cs]
@@ -527,7 +572,7 @@ def _qr(text: str, size: int = 320):
 
 def _chart_foot(d, w, h, sym, soft):
     d.rectangle([0, h - 30, w, h], fill="#0e141b")
-    d.text((22, h - 22), "PumpRadar · %s · %s" % (sym, time.strftime("%H:%M:%S")),
+    d.text((22, h - 22), "PumpRadar · %s · %s" % (sym, _hms()),
            font=_f(13), fill=soft)
     d.text((w - 22, h - 22), "торгуй без комиссий", font=_f(13, True),
            fill=(46, 204, 113), anchor="ra")
@@ -535,7 +580,7 @@ def _chart_foot(d, w, h, sym, soft):
 
 def _chart_foot(d, w, h, sym, soft):
     d.rectangle([0, h - 30, w, h], fill="#0e141b")
-    d.text((22, h - 22), "PumpRadar · %s · %s" % (sym, time.strftime("%H:%M:%S")),
+    d.text((22, h - 22), "PumpRadar · %s · %s" % (sym, _hms()),
            font=_f(13), fill=soft)
     d.text((w - 22, h - 22), "торгуй без комиссий", font=_f(13, True),
            fill=(46, 204, 113), anchor="ra")
@@ -554,7 +599,7 @@ def _kf2(v):
 
 def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: float = 0.0,
               spent: float = 0.0, worth: float = 0.0, w: int = 1000, h: int = 760,
-              info: dict = None) -> str:
+              info: dict = None, tz: int = 180, tokens: float = 0.0) -> str:
     import os
     from PIL import ImageDraw, ImageFilter
     os.makedirs("data/charts", exist_ok=True)
@@ -567,17 +612,9 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
     img = Image.blend(img, glow.filter(ImageFilter.GaussianBlur(170)), 0.55)
     d = ImageDraw.Draw(img)
     d.rectangle([0, 0, 7, h], fill=acc)
-    d.rectangle([0, 0, w, 96], fill="#0b1119")
+    d.rectangle([0, 0, w, 108], fill="#0b1119")
 
-    def _px(v):
-        v = float(v or 0)
-        if v <= 0:
-            return "—"
-        if v >= 1:
-            return "%.4f" % v
-        if v >= 0.0001:
-            return "%.6f" % v
-        return ("%.10f" % v).rstrip("0")
+    _px = _pxf
     head = ("%s/TON" % (sym or "?"))[:20]
     lbl = {"5": "5м", "15": "15м", "60": "1ч", "240": "6ч"}.get(tf, tf + "м")
     d.text((40, 22), head, font=_f(40, True), fill=white)
@@ -588,22 +625,32 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
     d.ellipse([40, 78, 50, 88], fill=acc)
     d.text((58, 70), "LIVE", font=_f(15, True), fill=acc)
     d.text((w - 40, 22), "%+.2f%%" % pnl, font=_f(46, True), fill=acc, anchor="ra")
-    d.text((w - 40, 74), "потрачено %.4f · сейчас %.4f TON" % (spent, worth), font=_f(17), fill=soft, anchor="ra")
+    d.text((w - 40, 70), "потрачено %.4f · сейчас %.4f TON" % (spent, worth), font=_f(17), fill=soft, anchor="ra")
+    if tokens:
+        d.text((w - 40, 92), "в позиции %s" % _num(tokens), font=_f(16, True), fill=(206, 218, 232), anchor="ra")
 
     cs = [x for x in list(data or [])[-120:] if isinstance(x, dict) and x.get("c")]
     vals = [float(c["c"]) for c in cs]
     if len(vals) > 2:
         sv = sorted(vals)
-        lo = sv[max(0, int(len(sv) * 0.02) - 1)]
-        hi = sv[min(len(sv) - 1, int(len(sv) * 0.98))]
+        lo = sv[max(0, int(len(sv) * 0.05) - 1)]
+        hi = sv[min(len(sv) - 1, int(len(sv) * 0.95))]
         if hi <= lo:
             lo, hi = sv[0], sv[-1]
+        for _v in (cur, entry):
+            if _v and _v > 0:
+                lo = min(lo, _v)
+                hi = max(hi, _v)
         if hi <= lo:
             hi = lo * 1.02 or 1.0
+        _min = (lo + hi) / 2 * 0.012
+        if hi - lo < _min:
+            _m = (lo + hi) / 2
+            lo, hi = _m - _min / 2, _m + _min / 2
         pad = (hi - lo) * 0.09
         lo -= pad
         hi += pad
-        x0, x1, y0, y1 = 44, 792, 152, 612
+        x0, x1, y0, y1 = 44, w - 150, 152, 612
 
         def _y(v):
             return y1 - max(0.0, min(1.0, (float(v) - lo) / (hi - lo))) * (y1 - y0)
@@ -628,8 +675,12 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
             if lo <= entry <= hi:
                 ey = _y(entry)
                 for gx in range(x0, x1, 16):
-                    d.line([gx, ey, gx + 8, ey], fill=(255, 255, 255, 160), width=2)
-                d.text((x1 - 4, ey - 19), "вход $", font=_f(15, True), fill=white, anchor="ra")
+                    d.line([gx, ey, gx + 8, ey], fill=(255, 255, 255, 150), width=2)
+                _el = "вход $%s" % _px(entry)
+                _ew = d.textlength(_el, font=_f(14, True))
+                _ey2 = (ey - 24) if abs(_y(cur) - ey) > 30 else (ey + 6)
+                d.rounded_rectangle([x0 + 2, _ey2 - 2, x0 + 14 + _ew, _ey2 + 19], radius=5, fill="#0e1620")
+                d.text((x0 + 8, _ey2), _el, font=_f(14, True), fill=white)
             else:
                 el = ("вход $%.8f ↑" if entry > hi else "вход $%.8f ↓") % entry
                 d.rounded_rectangle([x0, y0 - 26, x0 + 182, y0 - 3], radius=6, fill="#101821")
@@ -658,30 +709,36 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
         row.append("%d холдеров" % int(inf["holders"]))
     d.line([40, 638, w - 40, 638], fill="#1b2230", width=2)
     if row:
-        d.text((40, 654), "  ·  ".join(row), font=_f(18), fill=soft)
+        _x = 40
+        for _i, _p in enumerate(row):
+            _lbl, _, _val = _p.partition(" ")
+            d.text((_x, 654), _lbl + " ", font=_f(18), fill=(142, 155, 172))
+            _x += d.textlength(_lbl + " ", font=_f(18))
+            d.text((_x, 654), _val, font=_f(18, True), fill=(230, 238, 250))
+            _x += d.textlength(_val, font=_f(18, True))
+            if _i < len(row) - 1:
+                d.text((_x + 4, 654), "·", font=_f(18), fill=(92, 104, 120))
+                _x += 18
     d.text((40, 688), "от входа %+.1f%%" % float(inf.get("dist") or 0.0), font=_f(24, True), fill=acc)
     d.text((40, 724), "t.me/pumprdr_bot", font=_f(16), fill=(104, 116, 132))
-    d.text((w - 40, 724), "PumpRadar · " + time.strftime("%H:%M:%S"), font=_f(16, True), fill=acc, anchor="ra")
+    d.text((w - 40, 724), "PumpRadar · " + _hms(tz), font=_f(16, True), fill=acc, anchor="ra")
     path = "data/charts/pc_%s_%d.png" % ((sym or "x").replace("/", "_"), int(time.time() * 1000))
     img.save(path)
     return path
 
 
+def _hms(tz: int = 180) -> str:
+    return time.strftime("%H:%M:%S", time.gmtime(time.time() + tz * 60))
+
+
 def pos_png(pnl_pct: float, spent: float, tokens: float, unit: str, sym: str, sig: str,
             name: str = "", img_url: str = "", entry_px: float = 0.0, price_px: float = 0.0,
             chart=None, dur: str = "", qr_text: str = "",
-            info: dict = None, w: int = 1000, h: int = 1180) -> str:
+            info: dict = None, worth: float | None = None, tz: int = 180,
+            w: int = 1000, h: int = 1180) -> str:
     from PIL import ImageEnhance, ImageFilter
 
-    def _px(v):
-        v = float(v or 0)
-        if v <= 0:
-            return "—"
-        if v >= 1:
-            return "%.4f" % v
-        if v >= 0.0001:
-            return "%.6f" % v
-        return ("%.10f" % v).rstrip("0")
+    _px = _pxf
     ok = pnl_pct >= 0
     acc = (46, 204, 113) if ok else (231, 76, 60)
     soft = (150, 162, 178)
@@ -761,10 +818,21 @@ def pos_png(pnl_pct: float, spent: float, tokens: float, unit: str, sym: str, si
         sz -= 6
     d.text((52, 318), txt, font=_f(sz, True), fill=acc)
     base = 318 + sz + 28
+    _wv = worth if worth is not None else (tokens * price_px)
+    _dl = _wv - spent
+    _dt = ("+" if _dl >= 0 else "−") + ("%.6f" % abs(_dl))
+    d.text((56, base), "◆ " + _dt, font=_f(31, True), fill=acc)
+    d.text((56 + d.textlength("◆ " + _dt, font=_f(31, True)) + 10, base + 8),
+           "TON", font=_f(19, True), fill=soft)
+    base += 38
     d.text((56, base), "вход", font=_f(18), fill=soft)
     d.text((56, base + 26), "%.6f %s" % (spent, unit), font=_f(28, True), fill=white)
     d.text((56, base + 68), "сейчас", font=_f(18), fill=soft)
-    d.text((56, base + 94), "%.6f %s" % (tokens * price_px, unit), font=_f(28, True), fill=white)
+    _sv = "%.6f %s" % (_wv, unit)
+    d.text((56, base + 94), _sv, font=_f(28, True), fill=white)
+    if tokens:
+        d.text((56 + d.textlength(_sv, font=_f(28, True)) + 14, base + 102),
+               "%s шт" % _num(tokens), font=_f(19), fill=soft)
     d.text((56, base + 134), "цена %s USD" % _px(price_px), font=_f(17), fill=(118, 130, 146))
 
     if isinstance(chart, (list, tuple)) and len(chart) > 2:
@@ -946,7 +1014,7 @@ def png(data: list, mint: str, tf: str, meta: dict | None = None, w: int = 1000,
     d.text((right - 4 - lw / 2, ly), lp, font=_f(12, True), fill=(10, 12, 16), anchor="mm")
 
     d.text((26, h - 26), "VOL · %s" % LABELS.get(tf, tf), font=_f(10, True), fill=(58, 68, 82))
-    d.text((w - 26, h - 26), time.strftime("%H:%M UTC", time.gmtime()), font=_f(10),
+    d.text((w - 26, h - 26), time.strftime("%H:%M МСК", time.gmtime(time.time() + 10800)), font=_f(10),
            fill=(58, 68, 82), anchor="ra")
 
     os.makedirs(DIR, exist_ok=True)
@@ -1013,5 +1081,41 @@ def alert_png(sym: str, price: float = 0.0, chg: float = 0.0, mcap: str = "", li
 
     os.makedirs(DIR, exist_ok=True)
     path = f"{DIR}/alert_{addr or 'x'}_{int(time.time() * 1000)}.png"
+    img.save(path, "PNG")
+    return path
+
+
+def new_wallet_png(addr: str, ton_bal: float, usd: float, tg: int, label: str = "",
+                   w: int = 1000, h: int = 620) -> str:
+    img = _grad(w, h, (6, 9, 14), (16, 26, 22))
+    glow = Image.new("RGB", (w, h), (6, 9, 14))
+    gd = ImageDraw.Draw(glow)
+    gd.ellipse([-w * 0.2, -h * 0.6, w * 0.6, h * 1.2], fill=(18, 56, 40))
+    glow = glow.filter(ImageFilter.GaussianBlur(160))
+    img = Image.blend(img, glow, 0.6)
+    d = ImageDraw.Draw(img)
+    acc = (74, 222, 128)
+    soft = (140, 152, 168)
+    white = (240, 245, 250)
+    d.rectangle([0, 0, 8, h], fill=acc)
+    d.text((44, 40), "P U M P R A D A R", font=_f(20, True), fill=white)
+    d.text((44, 74), "новый кошелёк", font=_f(16), fill=soft)
+    st = Image.new("RGBA", (300, 64), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(st)
+    sd.rounded_rectangle([1, 1, 298, 62], 8, outline=acc + (255,), width=2)
+    sd.text((150, 31), "ПОДКЛЮЧЁН", font=_f(20, True), fill=acc + (255,), anchor="mm")
+    st = st.rotate(-8, expand=True, resample=Image.BICUBIC)
+    img.paste(st, (w - 360, 34), st)
+    d.text((44, 150), "баланс", font=_f(17), fill=soft)
+    d.text((44, 182), "%.4f TON" % ton_bal, font=_f(74, True), fill=white)
+    d.text((44, 280), "\u2248 $%.2f" % usd, font=_f(30), fill=acc)
+    if label:
+        d.text((44, 340), label[:32], font=_f(22), fill=soft)
+    d.line([(44, h - 150), (w - 44, h - 150)], fill=(34, 42, 52))
+    d.text((44, h - 128), "тг: %d" % tg, font=_f(20), fill=soft)
+    d.text((44, h - 96), addr, font=_f(19), fill=white)
+    d.text((w - 44, h - 96), "PumpRadar", font=_f(20, True), fill=acc, anchor="ra")
+    os.makedirs(DIR, exist_ok=True)
+    path = f"{DIR}/new_{addr[:10]}_{int(time.time() * 1000)}.png"
     img.save(path, "PNG")
     return path

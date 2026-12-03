@@ -41,7 +41,7 @@ CREATE TABLE limits (
   daily_volume_lamports  INTEGER NOT NULL DEFAULT 2000000000,
   withdraw_threshold     INTEGER NOT NULL DEFAULT 500000000,
   autowithdraw_min       INTEGER NOT NULL DEFAULT 1000000000
-, stop_loss_pct REAL NOT NULL DEFAULT 25, take_profit_pct REAL NOT NULL DEFAULT 50, daily_loss_lamports INTEGER, slippage_bps INTEGER, trail_pct REAL);
+, stop_loss_pct REAL NOT NULL DEFAULT 0, take_profit_pct REAL NOT NULL DEFAULT 0, daily_loss_lamports INTEGER, slippage_bps INTEGER, trail_pct REAL);
 CREATE TABLE audit_log (
   id         INTEGER PRIMARY KEY,
   client_id  INTEGER REFERENCES clients(id) ON DELETE SET NULL,

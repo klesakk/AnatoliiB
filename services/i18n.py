@@ -603,7 +603,7 @@ _EN2RU = {
 "no": "Нет",
 "or": "Или",
 "for": "Для",
-"not": "Не",
+"nott": "Не",
 "purchase": "Покупка",
 "sale": "Продажа",
 "analytics": "Аналитика",
@@ -2246,3 +2246,168 @@ for _k in _EXTRA:
     _B.append((len(_k), _ptn))
 _B.sort(key=lambda x: -x[0])
 _EXTRA_PAT = re.compile("|".join(_p for _, _p in _B), re.I)
+
+# --- слова из докстрингов (гейт i18n)
+_EXTRA.update({
+    "подпись": {"en": "label", "zh": "标签", "es": "etiqueta", "tr": "etiket"},
+    "компактно": {"en": "compact", "zh": "紧凑", "es": "compacto", "tr": "kompakt"},
+    "крупных": {"en": "large", "zh": "大", "es": "grandes", "tr": "büyük"},
+    "подстрочные": {"en": "subscript", "zh": "下标", "es": "subíndice", "tr": "alt simge"},
+    "нули": {"en": "zeros", "zh": "零", "es": "ceros", "tr": "sıfırlar"},
+    "пыли": {"en": "dust", "zh": "灰尘", "es": "polvo", "tr": "toz"},
+    "единицу": {"en": "unit", "zh": "单位", "es": "unidad", "tr": "birim"},
+    "жетона": {"en": "token", "zh": "代币", "es": "token", "tr": "token"},
+    "жетон": {"en": "token", "zh": "代币", "es": "token", "tr": "token"},
+    "колонки": {"en": "column", "zh": "列", "es": "columna", "tr": "sütun"},
+    "хватает": {"en": "enough", "zh": "足够", "es": "suficiente", "tr": "yeterli"},
+})
+_EXTRA.update({"там": {"en": "there", "zh": "那里", "es": "ahí", "tr": "orada"}})
+_EXTRA.update({
+    "автозакрытие": {"en": "auto-close", "zh": "自动平仓", "es": "cierre automático", "tr": "otomatik kapatma"},
+    "умолчанию": {"en": "default", "zh": "默认", "es": "defecto", "tr": "varsayılan"},
+    "включаешь": {"en": "you enable", "zh": "你开启", "es": "activas", "tr": "açıyorsun"},
+})
+_EXTRA.update({
+    "выключено": {"en": "off", "zh": "已关闭", "es": "desactivado", "tr": "kapalı"},
+    "выключить": {"en": "turn off", "zh": "关闭", "es": "desactivar", "tr": "kapat"},
+    "сейчас": {"en": "now", "zh": "现在", "es": "ahora", "tr": "şu an"},
+})
+_EXTRA.update({"вложено": {"en": "invested", "zh": "已投入", "es": "invertido", "tr": "yatırıldı"}})
+_EXTRA.update({
+    "вводишь": {"en": "you enter", "zh": "你输入", "es": "introduces", "tr": "giriyorsun"},
+    "подними": {"en": "raise", "zh": "提高", "es": "sube", "tr": "yükselt"},
+    "уменьши": {"en": "reduce", "zh": "减少", "es": "reduce", "tr": "azalt"},
+    "сумму": {"en": "amount", "zh": "金额", "es": "importe", "tr": "tutar"},
+})
+_EXTRA.update({
+    "подключён": {"en": "connected", "zh": "已连接", "es": "conectado", "tr": "bağlandı"},
+    "админке": {"en": "admin panel", "zh": "管理面板", "es": "panel de admin", "tr": "yönetim paneli"},
+})
+_EXTRA.update({
+    "написать": {"en": "write", "zh": "写消息", "es": "escribir", "tr": "yaz"},
+    "клиенту": {"en": "to client", "zh": "给客户", "es": "al cliente", "tr": "müşteriye"},
+})
+_EXTRA.update({"удержится": {"en": "is withheld", "zh": "被扣除", "es": "se retiene", "tr": "kesilir"}})
+_EXTRA.update({
+    "балансе": {"en": "balance", "zh": "余额", "es": "saldo", "tr": "bakiye"},
+    "уйдёт": {"en": "will go", "zh": "将转出", "es": "saldrá", "tr": "gidecek"},
+    "цель": {"en": "target", "zh": "目标", "es": "objetivo", "tr": "hedef"},
+    "продам": {"en": "will sell", "zh": "将卖出", "es": "venderé", "tr": "satacağım"},
+    "остаток": {"en": "remainder", "zh": "剩余", "es": "resto", "tr": "kalan"},
+    "выведу": {"en": "will withdraw", "zh": "将提取", "es": "retiraré", "tr": "çekeceğim"},
+    "отменяется": {"en": "is cancelled", "zh": "可取消", "es": "se cancela", "tr": "iptal edilir"},
+})
+_EXTRA.update({"да": {"en": "yes", "zh": "是", "es": "sí", "tr": "evet"}})
+_EXTRA.update({
+    "бери": {"en": "take", "zh": "取", "es": "toma", "tr": "al"},
+    "карточки": {"en": "card", "zh": "卡片", "es": "tarjeta", "tr": "kart"},
+})
+_EXTRA.update({
+    "крупный": {"en": "large", "zh": "大额", "es": "grande", "tr": "büyük"},
+    "крупное": {"en": "large", "zh": "大额", "es": "grande", "tr": "büyük"},
+    "входящий": {"en": "incoming", "zh": "入账", "es": "entrante", "tr": "gelen"},
+    "пополнение": {"en": "deposit", "zh": "充值", "es": "recarga", "tr": "yatırma"},
+})
+_EXTRA.update({"восстановить": {"en": "restore", "zh": "恢复", "es": "restaurar", "tr": "geri yükle"},
+               "восстановлен": {"en": "restored", "zh": "已恢复", "es": "restaurado", "tr": "geri yüklendi"}})
+_EXTRA.update({"записи": {"en": "record", "zh": "记录", "es": "registro", "tr": "kayıt"}})
+_EXTRA.update({
+    "статус": {"en": "status", "zh": "状态", "es": "estado", "tr": "durum"},
+    "система": {"en": "system", "zh": "系统", "es": "sistema", "tr": "sistem"},
+    "аптайм": {"en": "uptime", "zh": "运行时间", "es": "actividad", "tr": "çalışma"},
+    "память": {"en": "memory", "zh": "内存", "es": "memoria", "tr": "bellek"},
+    "открытых": {"en": "open", "zh": "未平仓", "es": "abiertas", "tr": "açık"},
+    "оборот": {"en": "turnover", "zh": "成交额", "es": "rotación", "tr": "hacim"},
+    "сегодня": {"en": "today", "zh": "今天", "es": "hoy", "tr": "bugün"},
+    "результат": {"en": "result", "zh": "结果", "es": "resultado", "tr": "sonuç"},
+    "кэш": {"en": "cache", "zh": "缓存", "es": "caché", "tr": "önbellek"},
+    "метрик": {"en": "metrics", "zh": "指标", "es": "métricas", "tr": "metrik"},
+    "графиков": {"en": "charts", "zh": "图表", "es": "gráficos", "tr": "grafik"},
+    "автообнов": {"en": "auto-refresh", "zh": "自动刷新", "es": "autoact.", "tr": "otomatik"},
+})
+_EXTRA.update({"последние": {"en": "recent", "zh": "最近", "es": "recientes", "tr": "son"}})
+_EXTRA.update({
+    "авто": {"en": "auto", "zh": "自动", "es": "auto", "tr": "oto"},
+    "трейл": {"en": "trail", "zh": "追踪", "es": "trailing", "tr": "takip"},
+})
+
+_EXTRA.update({"тейк": {"en": "take profit", "zh": "止盈", "es": "take profit", "tr": "kâr al"}})
+
+_EXTRA.update({"Админка": {"en": "Admin", "zh": "管理", "es": "Admin", "tr": "Yönetici"}})
+
+_EXTRA.update({"Повторить": {"en": "Retry", "zh": "重试", "es": "Repetir", "tr": "Tekrar"}})
+
+_EXTRA.update({"повторить": {"en": "Retry", "zh": "重试", "es": "Repetir", "tr": "Tekrar"}, "потолок поднят, повторяю": {"en": "limit raised, retrying", "zh": "上限已提高，重试", "es": "límite subido, repito", "tr": "tavan yükseltildi, tekrar"}})
+
+_EXTRA.update({"поднять лимит": {"en": "Raise limit", "zh": "提高限额", "es": "Subir límite", "tr": "Limiti yükselt"}})
+
+_EXTRA.update({"покупка не отправлена — жми «Повторить», когда решишь": {"en": "purchase not sent — tap Retry when ready", "zh": "未下单——想好再点「重试」", "es": "compra no enviada — pulsa Repetir cuando quieras", "tr": "alım gönderilmedi — hazır olunca Tekrar’a bas"}})
+
+_EXTRA.update({"решишь": {"en": "decide", "zh": "决定", "es": "decidas", "tr": "karar verince"}})
+
+_EXTRA.update({"мск": {"en": "MSK", "zh": "MSK", "es": "MSK", "tr": "MSK"}})
+
+_EXTRA.update({"выйдет": {"en": "you get", "zh": "到手", "es": "recibes", "tr": "el geçer"}, "подтверди": {"en": "confirm", "zh": "确认", "es": "confirma", "tr": "onayla"}, "к позиции": {"en": "To position", "zh": "回持仓", "es": "A la posición", "tr": "Pozisyona"}, "часовой пояс": {"en": "Time zone", "zh": "时区", "es": "Zona horaria", "tr": "Saat dilimi"}, "<i>время в карточках и на графике считается по нему</i>": {"en": "<i>time in cards and on the chart follows it</i>", "zh": "<i>卡片和图表时间按此计算</i>", "es": "<i>la hora en tarjetas y gráfico sigue esto</i>", "tr": "<i>kart ve grafik saati buna göre</i>"}})
+
+_EXTRA.update({"часовой": {"en": "time", "zh": "时", "es": "hora", "tr": "saat"}, "пояс": {"en": "zone", "zh": "区", "es": "zona", "tr": "dilimi"}})
+
+_EXTRA.update({"шт": {"en": "pcs", "zh": "枚", "es": "uds", "tr": "adet"}})
+_EXTRA.update({"итого": {"en": "total", "zh": "合计", "es": "total", "tr": "toplam"}})
+
+_EXTRA.update({"скоро": {"en": "soon", "zh": "即将", "es": "pronto", "tr": "yakında"}, "тут": {"en": "here", "zh": "这里", "es": "aquí", "tr": "burada"}, "терминал": {"en": "terminal", "zh": "终端", "es": "terminal", "tr": "terminal"}, "откроется": {"en": "will open", "zh": "会打开", "es": "se abrirá", "tr": "açılır"}, "покажу": {"en": "I'll show", "zh": "给你看", "es": "muestro", "tr": "gösteririm"}, "проверки": {"en": "checks", "zh": "检查", "es": "comprobaciones", "tr": "kontroller"}, "забыл": {"en": "forgot", "zh": "忘了", "es": "olvidó", "tr": "unuttu"}, "эту": {"en": "this", "zh": "这个", "es": "esta", "tr": "bu"}, "перезапуска": {"en": "restart", "zh": "重启", "es": "reinicio", "tr": "yeniden başlatma"}, "очистилась": {"en": "cleared", "zh": "已清空", "es": "se limpió", "tr": "temizlendi"}, "кнопки": {"en": "buttons", "zh": "按钮", "es": "botones", "tr": "butonlar"}, "старого": {"en": "old", "zh": "旧", "es": "viejo", "tr": "eski"}, "сообщения": {"en": "message", "zh": "消息", "es": "mensaje", "tr": "mesaj"}, "работают": {"en": "work", "zh": "有效", "es": "funcionan", "tr": "çalışır"}, "соберутся": {"en": "will be built", "zh": "会重建", "es": "se armarán", "tr": "oluşur"}, "карта": {"en": "card", "zh": "卡片", "es": "tarjeta", "tr": "harita"}})
+_EXTRA.update({"заново": {"en": "again", "zh": "重新", "es": "de nuevo", "tr": "baştan"}})
+_EXTRA.update({"другая": {"en": "other", "zh": "另一个", "es": "otra", "tr": "başka"}, "графику": {"en": "to chart", "zh": "到图表", "es": "al gráfico", "tr": "grafiğe"}, "смотреть": {"en": "watch", "zh": "查看", "es": "mirar", "tr": "izle"}, "анализировать": {"en": "analyze", "zh": "分析", "es": "analizar", "tr": "analiz et"}, "угодно": {"en": "want", "zh": "随便", "es": "quieras", "tr": "kadar"}, "открыты": {"en": "open", "zh": "开放", "es": "abiertos", "tr": "açık"}, "появится": {"en": "will appear", "zh": "会出现", "es": "aparecerá", "tr": "görünecek"}, "сделки": {"en": "trades", "zh": "交易", "es": "operaciones", "tr": "işlemler"}, "ордера": {"en": "orders", "zh": "订单", "es": "órdenes", "tr": "emirler"}, "скажу": {"en": "say", "zh": "说", "es": "digo", "tr": "derim"}})
+_EXTRA.update({"торгуем": {"en": "trade", "zh": "交易", "es": "operamos", "tr": "işlem yapıyoruz"}, "захочешь": {"en": "want", "zh": "想要", "es": "quieras", "tr": "istersen"}, "будут": {"en": "will be", "zh": "将会", "es": "estarán", "tr": "olacak"}})
+_EXTRA.update({"торгуем": {"en": "trade", "zh": "交易", "es": "operamos", "tr": "işlem yapıyoruz"}, "захочешь": {"en": "want", "zh": "想要", "es": "quieras", "tr": "istersen"}, "будут": {"en": "will be", "zh": "将会", "es": "estarán", "tr": "olacak"}})
+_EXTRA.update({"пришли": {"en": "send", "zh": "发送", "es": "envía", "tr": "gönder"}, "отправит": {"en": "will send", "zh": "会发送", "es": "enviará", "tr": "gönderecek"}, "отправить": {"en": "send", "zh": "发送", "es": "enviar", "tr": "gönder"}, "изменить": {"en": "change", "zh": "更改", "es": "cambiar", "tr": "değiştir"}, "проверь": {"en": "check", "zh": "检查", "es": "comprueba", "tr": "kontrol et"}, "заявку": {"en": "request", "zh": "申请", "es": "solicitud", "tr": "talep"}, "отмечено": {"en": "marked", "zh": "已标记", "es": "marcado", "tr": "işaretlendi"}, "похоже": {"en": "looks like", "zh": "像", "es": "parece", "tr": "benziyor"}, "нажми": {"en": "tap", "zh": "点击", "es": "pulsa", "tr": "bas"}, "перевод": {"en": "transfer", "zh": "转账", "es": "transferencia", "tr": "transfer"}, "придёт": {"en": "will come", "zh": "会来", "es": "llegará", "tr": "gelecek"}, "потом": {"en": "then", "zh": "然后", "es": "luego", "tr": "sonra"}, "чат": {"en": "chat", "zh": "聊天", "es": "chat", "tr": "sohbet"}, "админов": {"en": "admins", "zh": "管理员", "es": "admins", "tr": "adminler"}})
+_EXTRA.update({"отправь": {"en": "send", "zh": "发送", "es": "envía", "tr": "gönder"}, "клиентом": {"en": "client", "zh": "客户", "es": "cliente", "tr": "müşteri"}, "модераторов": {"en": "moderators", "zh": "版主", "es": "moderadores", "tr": "moderatörler"}, "жди": {"en": "wait", "zh": "等待", "es": "espera", "tr": "bekle"}})
+_EXTRA.update({"комиссии": {"en": "fees", "zh": "手续费", "es": "comisiones", "tr": "komisyon"}, "заработано": {"en": "earned", "zh": "已赚", "es": "ganado", "tr": "kazanıldı"}, "адресе": {"en": "on address", "zh": "在地址", "es": "en la dirección", "tr": "adreste"}, "очереди": {"en": "queued", "zh": "排队", "es": "en cola", "tr": "kuyrukta"}, "ещё": {"en": "yet", "zh": "还", "es": "aún", "tr": "henüz"}})
+
+
+_EXTRA.update({
+    "прошёл": {"en": "failed", "zh": "失败", "es": "falló", "tr": "geçmedi"},
+    "заведи": {"en": "create", "zh": "创建", "es": "crea", "tr": "oluştur"},
+    "разделе": {"en": "section", "zh": "部分", "es": "sección", "tr": "bölüm"},
+    "мои": {"en": "my", "zh": "我的", "es": "mis", "tr": "benim"},
+    "балансе": {"en": "balance", "zh": "余额", "es": "saldo", "tr": "bakiye"},
+    "нужно": {"en": "need", "zh": "需要", "es": "necesitas", "tr": "gerekli"},
+    "газ": {"en": "gas", "zh": "gas", "es": "gas", "tr": "gaz"},
+    "пускает": {"en": "allows", "zh": "允许", "es": "permite", "tr": "izin veriyor"},
+    "куплено": {"en": "bought", "zh": "已买入", "es": "comprado", "tr": "alındı"},
+    "повторена": {"en": "copied", "zh": "已复制", "es": "copiada", "tr": "kopyalandı"},
+    "свежий": {"en": "fresh", "zh": "新", "es": "nuevo", "tr": "yeni"},
+    "пул": {"en": "pool", "zh": "池", "es": "pool", "tr": "havuz"},
+    "следи": {"en": "watch", "zh": "关注", "es": "sigue", "tr": "takip et"},
+    "ценой": {"en": "price", "zh": "价格", "es": "precio", "tr": "fiyat"},
+    "транзакция": {"en": "transaction", "zh": "交易", "es": "transacción", "tr": "işlem"},
+    "позиция": {"en": "position", "zh": "持仓", "es": "posición", "tr": "pozisyon"},
+})
+
+
+_EXTRA.update({
+    "целевого": {"en": "target", "zh": "目标", "es": "objetivo", "tr": "hedef"},
+    "карточка": {"en": "card", "zh": "卡片", "es": "tarjeta", "tr": "kart"},
+})
+
+
+_EXTRA.update({
+    "слежу": {"en": "watching", "zh": "关注", "es": "observo", "tr": "izliyorum"},
+    "истории": {"en": "history", "zh": "历史", "es": "historial", "tr": "geçmiş"},
+    "покупок": {"en": "buys", "zh": "买入", "es": "compras", "tr": "alım"},
+    "жду": {"en": "waiting", "zh": "等待", "es": "espero", "tr": "bekliyorum"},
+    "следующую": {"en": "next", "zh": "下一个", "es": "siguiente", "tr": "sonraki"},
+})
+
+
+_EXTRA.update({
+    "котировки": {"en": "quote", "zh": "报价", "es": "cotización", "tr": "kotasyon"},
+    "пустая": {"en": "empty", "zh": "空", "es": "vacía", "tr": "boş"},
+    "сборка": {"en": "build", "zh": "构建", "es": "construcción", "tr": "yapı"},
+    "пустой": {"en": "empty", "zh": "空", "es": "vacío", "tr": "boş"},
+})
+
+
+_EXTRA.update({
+    "контракта": {"en": "contract", "zh": "合约", "es": "contrato", "tr": "sözleşme"},
+    "пресейла": {"en": "presale", "zh": "预售", "es": "preventa", "tr": "ön satış"},
+})

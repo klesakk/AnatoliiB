@@ -13,3 +13,5 @@ data/
 backups/
 .pytest_cache/
 project_dump_*.txt
+
+*.bak*

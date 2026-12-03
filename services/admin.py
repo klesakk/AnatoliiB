@@ -216,8 +216,8 @@ def _sweep_ton(cfg, row, to: str, reserve: int = 50_000_000) -> dict:
     to = to.split(":", 1)[1] if ":" in to else to
     c = _db.connect(cfg.db_path)
     try:
-        ph = phrase(cfg, row)
-        me = wallet.ton_address(ph, row.get("derivation_index") or 0)
+        phrase(cfg, row)
+        me = row["address"]
         sold = failed = 0
         for j in ton.jettons(me):
             try:

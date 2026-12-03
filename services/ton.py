@@ -82,7 +82,10 @@ def raw(addr: str) -> str:
 
 
 def addr_friendly(addr: str) -> str:
-    return Address(_norm(addr)).to_string(True, True, True)
+    a = (addr or "").strip()
+    if ":" in a:
+        return Address(a).to_string(True, True, True)
+    return Address(_norm(a)).to_string(True, True, True)
 
 
 _B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"

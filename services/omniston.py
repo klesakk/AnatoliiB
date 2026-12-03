@@ -1,0 +1,86 @@
+import asyncio
+import os
+
+import aiohttp
+
+WS = os.environ.get("OMNI_WS", "wss://omni-ws.ston.fi")
+QUOTE = "stonfi.omni.v1beta8.QuoteRpc.Quote"
+BUILD = "stonfi.omni.v1beta8.TonRpc.BuildSwap"
+NATIVE = {"ton": {"native": {}}}
+
+
+def _asset(addr: str) -> dict:
+    return {"ton": {"jetton": addr}}
+
+
+def _pick(d: dict, keys) -> str:
+    for k in keys:
+        v = d.get(k)
+        if v:
+            return str(v)
+    return ""
+
+
+async def _rpc(ws, mid: int, method: str, params: dict):
+    await ws.send_json({"jsonrpc": "2.0", "id": mid, "method": method, "params": params})
+    while True:
+        msg = await ws.receive_json(timeout=8)
+        if msg.get("id") == mid:
+            if msg.get("error"):
+                raise RuntimeError(str(msg["error"])[:120])
+            return msg.get("result")
+
+
+async def build_swap(mint: str, nano: int, wallet: str,
+                     slip_pips: int = 1500, timeout: float = 8.0) -> list:
+    async with aiohttp.ClientSession() as s:
+        async with s.ws_connect(WS, heartbeat=20) as ws:
+            sub = await _rpc(ws, 1, QUOTE, {
+                "input_asset": NATIVE,
+                "output_asset": _asset(mint),
+                "input_units": str(int(nano)),
+                "settlement_params": [{"swap": {"max_price_slippage_pips": slip_pips}}],
+            })
+            loop = asyncio.get_event_loop()
+            end = loop.time() + timeout
+            quote = None
+            while loop.time() < end:
+                msg = await ws.receive_json(timeout=timeout)
+                p = msg.get("params") or {}
+                if p.get("subscription") != sub:
+                    continue
+                r = p.get("result") or {}
+                if "quote_updated" in r:
+                    q = (r.get("quote_updated") or {}).get("quote") or {}
+                    if q.get("swap"):
+                        quote = q
+                        break
+            if not quote:
+                raise RuntimeError("omniston: нет котировки")
+            try:
+                await ws.send_json({"jsonrpc": "2.0", "id": 99,
+                                    "method": QUOTE + ".unsubscribe",
+                                    "params": [sub]})
+            except Exception:
+                pass
+            qid = _pick(quote, ("quote_id", "id"))
+            if not qid:
+                raise RuntimeError("omniston: пустой quote_id")
+            res = await _rpc(ws, 2, BUILD, {
+                "quote_id": qid,
+                "transfer_src_address": {"ton": wallet},
+                "trader_dst_address": {"ton": wallet},
+                "refund_src_address": {"ton": wallet},
+                "gas_excess_address": {"ton": wallet},
+            })
+            out = []
+            for m in ((res or {}).get("messages") or []):
+                pl = _pick(m, ("payload", "body"))
+                to = _pick(m, ("address", "target_address", "target", "destination"))
+                val = _pick(m, ("amount", "value", "ton_amount"))
+                if not (pl and to):
+                    continue
+                out.append({"to": to, "value": int(val or 0), "payload": pl})
+            if not out:
+                raise RuntimeError("omniston: пустая сборка")
+            return out

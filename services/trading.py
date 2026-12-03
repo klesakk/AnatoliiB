@@ -119,9 +119,13 @@ def buy(conn, cfg, wallet_id: int, mint: str, lamports: int, slippage_bps: int =
     if lamports + FEE_RESERVE > int(sol * solana_client.LAMPORTS):
         raise RuntimeError(f"мало SOL: есть {sol:.6f}, нужно {(lamports + FEE_RESERVE) / solana_client.LAMPORTS:.6f}")
     sig = _submit(rpc, bytes(tx))
+    dec = solana_client.token_decimals(rpc, mint)
+    out_raw = int(q["outAmount"])
+    ep = (lamports / solana_client.LAMPORTS) / (out_raw / 10 ** dec) if out_raw else None
     conn.execute(
-        "INSERT INTO positions (wallet_id, mint, amount_raw, spent_lamports, status) VALUES (?,?,?,?,'open')",
-        (wallet_id, mint, str(int(q["outAmount"])), lamports))
+        "INSERT INTO positions (wallet_id, mint, amount_raw, amount_start, spent_lamports, spent_start,"
+        " entry_price, token_decimals, status) VALUES (?,?,?,?,?,?,?,?,'open')",
+        (wallet_id, mint, str(out_raw), str(out_raw), lamports, lamports, ep, dec))
     conn.execute("INSERT INTO audit_log (client_id, action, detail) VALUES (?,?,?)",
                  (row["client_id"], "trade.buy", f"{mint} {lamports} {sig}"))
     conn.commit()
@@ -131,8 +135,9 @@ def paper_buy(conn, cfg, wallet_id: int, mint: str, lamports: int, slippage_bps:
     row, _ = keypair_for(conn, cfg, wallet_id)
     q = jupiter.quote(jupiter.WSOL, mint, lamports, slippage_bps)
     conn.execute(
-        "INSERT INTO positions (wallet_id, mint, amount_raw, spent_lamports, status) VALUES (?,?,?,?,'open')",
-        (wallet_id, mint, str(int(q["outAmount"])), lamports))
+        "INSERT INTO positions (wallet_id, mint, amount_raw, amount_start, spent_lamports, spent_start,"
+        " status) VALUES (?,?,?,?,?,?,'open')",
+        (wallet_id, mint, str(int(q["outAmount"])), str(int(q["outAmount"])), lamports, lamports))
     conn.execute("INSERT INTO audit_log (client_id, action, detail) VALUES (?,?,?)",
                  (row["client_id"], "trade.buy.paper", f"{mint} {lamports}"))
     conn.commit()

@@ -14,6 +14,7 @@ from aiogram.types import (
                            InlineKeyboardMarkup, LinkPreviewOptions, Message, FSInputFile)
 from solders.pubkey import Pubkey
 
+from datetime import datetime, timezone
 import config, db, solana_client, vault, wallet, jupiter
 import services.wallets as W
 import services.ton as ton
@@ -180,6 +181,7 @@ class S(StatesGroup):
     copy_target = State()
     copy_pct = State()
     emoji = State()
+    ref_addr = State()
 
 # ---------------------------------------------------------------- премиум-эмодзи
 EMOJI: dict[str, str] = {
@@ -220,8 +222,8 @@ def load_emoji():
 load_emoji()
 
 def em(key: str, fallback: str) -> str:
-    eid = EMOJI.get(key)
-    return f'<tg-emoji emoji-id="{eid}">{fallback}</tg-emoji>' if eid else fallback
+    eid = str(EMOJI.get(key) or "")
+    return f'<tg-emoji emoji-id="{eid}">{fallback}</tg-emoji>' if eid.isdigit() else fallback
 
 def strip_emoji(text: str) -> str:
     return re.sub(r"</?tg-emoji[^>]*>", "", text)
@@ -340,6 +342,27 @@ def is_admin(uid: int) -> bool:
 def _conn():
     return db.connect(cfg.db_path)
 
+def tz_of(uid: int) -> int:
+    c = _conn()
+    try:
+        r = c.execute("SELECT tz_min FROM clients WHERE telegram_id = ?", (uid,)).fetchone()
+        return int(r[0]) if r and r[0] is not None else 180
+    finally:
+        c.close()
+
+
+def last_open_pid(uid: int) -> int:
+    c = _conn()
+    try:
+        r = c.execute("SELECT p.id FROM positions p JOIN wallets w ON w.id = p.wallet_id"
+                      " JOIN clients cl ON cl.id = w.client_id"
+                      " WHERE cl.telegram_id = ? AND p.status = 'open'"
+                      " ORDER BY p.id DESC LIMIT 1", (uid,)).fetchone()
+        return int(r[0]) if r else 0
+    finally:
+        c.close()
+
+
 def migrate():
     c = _conn()
     cols = [r[1] for r in c.execute("PRAGMA table_info(clients)").fetchall()]
@@ -349,6 +372,8 @@ def migrate():
         c.execute("ALTER TABLE clients ADD COLUMN ref_earned INTEGER NOT NULL DEFAULT 0")
     if "ref_paid" not in cols:
         c.execute("ALTER TABLE clients ADD COLUMN ref_paid INTEGER NOT NULL DEFAULT 0")
+    if "fee_due_lamports" not in cols:
+        c.execute("ALTER TABLE clients ADD COLUMN fee_due_lamports INTEGER NOT NULL DEFAULT 0")
     wcols = [r[1] for r in c.execute("PRAGMA table_info(wallets)").fetchall()]
     if "version" not in wcols:
         c.execute("ALTER TABLE wallets ADD COLUMN version TEXT")
@@ -358,6 +383,15 @@ def migrate():
         c.execute("ALTER TABLE clients ADD COLUMN chain TEXT NOT NULL DEFAULT 'sol'")
     if "chain_pick" not in cols:
         c.execute("ALTER TABLE clients ADD COLUMN chain_pick INTEGER NOT NULL DEFAULT 0")
+    if "tz_min" not in cols:
+        c.execute("ALTER TABLE clients ADD COLUMN tz_min INTEGER NOT NULL DEFAULT 180")
+    pcols = [r[1] for r in c.execute("PRAGMA table_info(positions)").fetchall()]
+    if "amount_start" not in pcols:
+        c.execute("ALTER TABLE positions ADD COLUMN amount_start TEXT")
+        c.execute("UPDATE positions SET amount_start = amount_raw WHERE amount_start IS NULL")
+    if "spent_start" not in pcols:
+        c.execute("ALTER TABLE positions ADD COLUMN spent_start TEXT")
+        c.execute("UPDATE positions SET spent_start = spent_lamports WHERE spent_start IS NULL")
     wl = [r[1] for r in c.execute("PRAGMA table_info(wallets)").fetchall()]
     if "chain" not in wl:
         c.execute("ALTER TABLE wallets ADD COLUMN chain TEXT NOT NULL DEFAULT 'sol'")
@@ -382,6 +416,8 @@ def migrate():
         c.execute("ALTER TABLE limits ADD COLUMN daily_loss_lamports INTEGER")
     if "pnl_lamports" not in cp:
         c.execute("ALTER TABLE positions ADD COLUMN pnl_lamports INTEGER")
+    if "token_decimals" not in cp:
+        c.execute("ALTER TABLE positions ADD COLUMN token_decimals INTEGER")
     c.execute("CREATE TABLE IF NOT EXISTS ton_snap (addr TEXT PRIMARY KEY, ton TEXT, jettons TEXT, ts TEXT)")
     c.execute("""CREATE TABLE IF NOT EXISTS favorites (\n        id INTEGER PRIMARY KEY AUTOINCREMENT,\n        client_id INTEGER NOT NULL,\n        mint TEXT NOT NULL,\n        symbol TEXT,\n        created_at TEXT,\n        UNIQUE(client_id, mint))""")
     c.execute("""CREATE TABLE IF NOT EXISTS orders (\n        id INTEGER PRIMARY KEY AUTOINCREMENT,\n        client_id INTEGER NOT NULL,\n        wallet_id INTEGER NOT NULL,\n        mint TEXT NOT NULL,\n        symbol TEXT,\n        side TEXT NOT NULL,\n        kind TEXT NOT NULL,\n        target REAL NOT NULL,\n        lamports INTEGER,\n        pct INTEGER,\n        status TEXT NOT NULL DEFAULT 'open',\n        created_at TEXT,\n        done_at TEXT)""")
@@ -411,7 +447,7 @@ DEFAULTS = {"max_position_lamports": 200_000_000, "daily_volume_lamports": 2_000
         "daily_loss_lamports": 1_000_000_000,
         "slippage_bps": 0,
         "trail_pct": 0.0,
-        "stop_loss_pct": 15.0, "take_profit_pct": 60.0}
+        "stop_loss_pct": 0.0, "take_profit_pct": 0.0}
 DEFAULTS_TON = {"max_position_lamports": 2_000_000_000,
                 "daily_volume_lamports": 20_000_000_000,
                 "daily_loss_lamports": 5_000_000_000}
@@ -452,6 +488,38 @@ def _open_rows(c, tg_id: int):
     """SELECT p.*, w.address FROM positions p\n       JOIN wallets w ON w.id = p.wallet_id\n       JOIN clients cl ON cl.id = w.client_id\n       WHERE cl.telegram_id = ? AND p.status = 'open' ORDER BY p.id DESC""",
     (tg_id,)).fetchall()
 
+_GNET = {"ethereum": "eth", "polygon": "polygon_pos", "polygon_pos": "polygon_pos",
+         "avalanche": "avax", "optimism": "optimism", "solana": "solana", "bsc": "bsc",
+         "base": "base", "arbitrum": "arbitrum", "cronos": "cronos", "linea": "linea",
+         "mantle": "mantle", "blast": "blast", "scroll": "scroll", "zksync": "zksync",
+         "sui": "sui-network", "tron": "tron", "pulsechain": "pulsechain"}
+
+_CN = {"ton": "TON", "solana": "Solana", "ethereum": "Ethereum", "bsc": "BNB Chain", "polygon": "Polygon",
+       "arbitrum": "Arbitrum", "base": "Base", "avalanche": "Avalanche", "optimism": "Optimism",
+       "tron": "Tron", "sui": "Sui", "cronos": "Cronos", "linea": "Linea", "mantle": "Mantle",
+       "blast": "Blast", "scroll": "Scroll", "zksync": "zkSync"}
+
+
+def _gnet(cid: str) -> str:
+    return _GNET.get((cid or "").lower(), (cid or "").lower())
+
+
+def chain_label(cid: str) -> str:
+    return _CN.get((cid or "").lower(), "другая сеть")
+
+
+def other_chain(text: str) -> bool:
+    t = (text or "").strip()
+    low = t.lower()
+    if low.startswith("0x") or any(k in low for k in ("bscscan", "etherscan", "basescan", "solscan")):
+        return True
+    if "pump.fun" in low:
+        return True
+    if 32 <= len(t) <= 44 and ":" not in t and re.fullmatch(r"[1-9A-HJ-NP-Za-km-z]+", t):
+        return True
+    return False
+
+
 def extract_mint(text: str) -> str:
     raw = text or ""
     ton_like = bool(TON_RE.search(raw))
@@ -472,6 +540,38 @@ def extract_mint(text: str) -> str:
 
 def short(a: str, n: int = 4) -> str:
     return f"{a[:n]}…{a[-n:]}"
+
+
+def _uniq(seq):
+    seen, out = set(), []
+    for x in seq:
+        if not x or x in seen:
+            continue
+        seen.add(x)
+        out.append(x)
+    return out
+
+
+def _uniq_addr(rows):
+    seen, out = set(), []
+    for r in rows:
+        a = r.get("address") or r.get("addr")
+        if not a or a in seen:
+            continue
+        seen.add(a)
+        out.append(r)
+    return out
+
+
+def _uniq_pair(rows):
+    seen, out = set(), []
+    for r in rows:
+        a = r[1]
+        if not a or a in seen:
+            continue
+        seen.add(a)
+        out.append(r)
+    return out
 
 def _fx():
     sol = ton_p = 0.0
@@ -561,7 +661,7 @@ def _save_json(path: str, data: dict):
 
 def snipe_cfg(uid: int) -> dict:
     d = _load_json(SNIPE_PATH).get(str(uid)) or {}
-    return {"on": bool(d.get("on")), "min_liq": int(d.get("min_liq", 8000)),
+    return {"on": bool(d.get("on")), "min_liq": int(d.get("min_liq", 300)),
             "amount": int(d.get("amount", 10_000_000))}
 
 def copy_cfg(uid: int) -> dict:
@@ -714,11 +814,12 @@ def stats_block(chain: str = "sol") -> str:
             f"сделок 24ч: <b>{m['tx'] / 1000:.0f}K</b>\n"
             f"объём 24ч: <b>${TI.compact(m['vol'])}</b>")
 
-def kb_main(has_wallet: bool, chain: str = "sol"):
+def kb_main(has_wallet: bool, chain: str = "sol", total: float = 0.0):
     rows = [
         [Btn(f"💎 Сеть: {'TON' if chain == 'ton' else 'Solana'}", "m:chain", None, "primary")],
         [Btn("Перевод", "m:tr", "coin", "primary"), Btn("Позиции", "m:pos", "pos", "primary")],
-        [Btn("Мои кошельки", "m:wal", "wal", "primary")],
+        [Btn(("Кошельки 💎 [%s]" % sol_str(total)) if has_wallet else "Мои кошельки",
+             "m:wal", "wal", "primary")],
         [Btn("Купить токен", "m:buy", "buy", "success"), Btn("Продать токен", "m:sell", "sell", "danger")],
         [Btn("ИИ-советник", "m:ai", "emoji", "primary")],
         [Btn("Поиск токенов", None, "bolt", "primary", None, ""),
@@ -734,9 +835,12 @@ def kb_main(has_wallet: bool, chain: str = "sol"):
         rows.append([Btn("Подключить кошелёк", "m:add", "wal", "success")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
-def kb_back(to: str = "m:main"):
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [Btn("Назад", to, "back", "primary"), Btn("Меню", "m:main", "home", "primary")]])
+def kb_back(to: str = "m:main", plus=None):
+    row = [Btn("Назад", to, "back", "primary")]
+    if plus:
+        row += plus
+    row.append(Btn("Меню", "m:main", "home", "primary"))
+    return InlineKeyboardMarkup(inline_keyboard=[row])
 
 def kb_cancel():
     return InlineKeyboardMarkup(inline_keyboard=[
@@ -812,7 +916,7 @@ async def screen_main(bot: Bot, uid: int, chat_id: int, note: str = ""):
                 f"{em('coin','🪙')} низкие комиссии, покупка бесплатно\n"
                 f"{DIV}\n"
                 "<i>Подключи кошелёк — и весь экран станет торговым.</i>")
-        await render(bot, chat_id, uid, (note + "\n\n" if note else "") + text, kb_main(False, chain), photo=True)
+        await render(bot, chat_id, uid, (note + "\n\n" if note else "") + text, kb_main(False, chain, 0.0), photo=True)
         return
 
     head = [f"{em('logo','💎')} <b>PumpRadar</b> · {chain.upper()}",
@@ -829,7 +933,7 @@ async def screen_main(bot: Bot, uid: int, chat_id: int, note: str = ""):
     head += [DIV, ai_line, f"{em('coin','🪙')} низкие комиссии, покупка бесплатно", DIV,
              "<i>Копитрейдинг копирует чужой кошелёк, Снайпы ловят свежие минты "
              "по твоим фильтрам, Лимитки держат риск.</i>"]
-    await render(bot, chat_id, uid, "\n".join(head), kb_main(True, chain), photo=True)
+    await render(bot, chat_id, uid, "\n".join(head), kb_main(True, chain, total), photo=True)
 
 
 async def screen_terminal(bot: Bot, uid: int, chat_id: int):
@@ -850,6 +954,8 @@ async def screen_terminal(bot: Bot, uid: int, chat_id: int):
         from concurrent.futures import ThreadPoolExecutor
         def one_bal(w):
             try:
+                if (w.get("chain") or "sol") == "ton":
+                    return ton.balance(w["address"])
                 return solana_client.sol_balance(rpc, w["address"]) or 0
             except Exception:
                 return 0
@@ -869,7 +975,7 @@ async def screen_terminal(bot: Bot, uid: int, chat_id: int):
     avg = pnl_sum / len(pos) if pos else 0.0
 
     text = (f"{em('bolt','⚡️')} <b>Терминал</b>\n{DIV}\n"
-            f"SOL: <b>${TI.sol_market()['price']:.2f}</b>\n"
+            f"TON: <b>${ton.price_usd():.2f}</b>\n"
             f"на кошельках: <b>{sol_str(total)} {unit_of(chain_of(uid))}</b>\n"
             f"кошельков: <b>{len(ws)}</b> · позиций: <b>{len(pos)}</b>\n"
             f"средний PnL: <b>{avg:+.2f}%</b>\n{DIV}\n"
@@ -915,7 +1021,7 @@ async def st_slip_val(m: Message, state: FSMContext):
     else:
         await screen_limits(m.bot, uid, chat_id, f"проскальзывание {p:g}%")
 
-async def screen_limits(bot: Bot, uid: int, chat_id: int, note: str = ""):
+async def screen_limits(bot: Bot, uid: int, chat_id: int, note: str = "", back_to: str = ""):
     def work():
         c = _conn()
         try:
@@ -928,10 +1034,15 @@ async def screen_limits(bot: Bot, uid: int, chat_id: int, note: str = ""):
     unit = unit_of(chain_of(uid))
     text = (f"{em('set','⚙️')} <b>Лимиты риска</b>\n{DIV}\n"
             + (f"{note}\n{DIV}\n" if note else "")
-            + f"стоп-лосс: <b>{lim['stop_loss_pct']:.0f}%</b>\n"
-            "<i>закроет позицию, когда просадка дойдёт до этой отметки — страховка от слива в ноль</i>\n\n"
-            f"тейк-профит: <b>{lim['take_profit_pct']:.0f}%</b>\n"
-            "<i>закроет на росте и заберёт профит без тебя</i>\n\n"
+            + "<i>автозакрытие выключено по умолчанию — включаешь сам, если нужно</i>\n\n"
+            + (f"стоп-лосс: <b>{lim['stop_loss_pct']:.0f}%</b>\n"
+               "<i>закроет позицию, когда просадка дойдёт до этой отметки — страховка от слива в ноль</i>\n\n"
+               if lim.get("stop_loss_pct") else
+               "стоп-лосс: <b>выкл</b>\n<i>жми «Стоп-лосс» и выбери процент, чтобы включить</i>\n\n")
+            + (f"тейк-профит: <b>{lim['take_profit_pct']:.0f}%</b>\n"
+               "<i>закроет на росте и заберёт профит без тебя</i>\n\n"
+               if lim.get("take_profit_pct") else
+               "тейк-профит: <b>выкл</b>\n<i>жми «Тейк-профит» и выбери процент, чтобы включить</i>\n\n") +
             f"макс. позиция: <b>{sol_str(lim['max_position_lamports'] / LAMPORTS)} {unit}</b>\n"
             "<i>потолок на одну покупку — больше бот не спишет</i>\n\n"
             f"дневной лимит: <b>{sol_str(lim['daily_volume_lamports'] / LAMPORTS)} {unit}</b>\n"
@@ -950,6 +1061,8 @@ async def screen_limits(bot: Bot, uid: int, chat_id: int, note: str = ""):
         [Btn("Проскальзывание", "set:slip", "bolt", "primary")],
         [Btn("Трейлинг-стоп", "set:trail", "pos", "primary")],
         [Btn("Меню", "m:main", "home", "primary")]])
+    if back_to:
+        kb.inline_keyboard.insert(0, [Btn("Назад", back_to, "back", "primary")])
     await render(bot, chat_id, uid, text, kb)
 
 BALCACHE = {}
@@ -1160,6 +1273,11 @@ async def screen_positions(bot: Bot, uid: int, chat_id: int):
     tsp = tval = 0.0
     _u = unit_of(chain_of(uid))
 
+    try:
+        _usd = float(await asyncio.to_thread(ton.price_usd)) or 0.0
+    except Exception:
+        _usd = 0.0
+
     def _calc():
         from concurrent.futures import ThreadPoolExecutor
 
@@ -1168,9 +1286,13 @@ async def screen_positions(bot: Bot, uid: int, chat_id: int):
             try:
                 snap = TI.snapshot(p["mint"])
                 cur = snap.get("price") or 0
-                ent = p["entry_price"] or 0
-                if cur and ent:
-                    dd = (cur - ent) / ent * 100
+                ent = float(p["entry_price"] or 0)
+                if not ent:
+                    ent = Pos.entry_price(p["spent_lamports"], p["amount_raw"],
+                                          p["token_decimals"] or 9) or 0
+                cur_ton = (cur / _usd) if _usd else 0
+                if cur_ton and ent:
+                    dd = (cur_ton - ent) / ent * 100
                     return spent, f" {'+' if dd >= 0 else ''}{dd:.0f}%", dd
             except Exception:
                 pass
@@ -1183,11 +1305,14 @@ async def screen_positions(bot: Bot, uid: int, chat_id: int):
         if pnl:
             tsp += spent
             tval += spent * (1 + dd / 100)
-        kb.append([Btn(f"{short(p['mint'], 6)} · {sol_str(spent)} {_u} · {pnl or '—'}",
+        _dlt = spent * dd / 100
+        _dt = (f" · {'+' if _dlt >= 0 else '−'}{sol_str(abs(_dlt))}") if pnl else ""
+        kb.append([Btn(f"#{p['id']} {short(p['mint'], 4)} · {pnl or '—'}{_dt}",
                        f"p:{p['id']}", "coin", "primary")])
     if tsp:
         tp = (tval - tsp) / tsp * 100
         lines.insert(2, f"вложено <b>{sol_str(tsp)} {unit_of(chain_of(uid))}</b> · PnL <b>{tp:+.1f}%</b>")
+    kb.append([Btn("Обновить", "m:pos", "set", "primary")])
     kb.append([Btn("История", "m:hist", "hist", "primary")])
     kb.append([Btn("Меню", "m:main", "home")])
     await render(bot, chat_id, uid, "\n".join(lines) + "\n\n<i>нажми на позицию, чтобы продать</i>",
@@ -1237,10 +1362,57 @@ async def screen_settings(bot: Bot, uid: int, chat_id: int, note: str = ""):
         [Btn("Лимиты риска", "m:lim", "sell", "primary")],
         [Btn("💎 Сеть", "m:chain", None, "primary")],
         [Btn("Язык", "m:lang", "globe", "primary"), Btn("История", "m:hist", "hist", "primary")],
+        [Btn("Часовой пояс", "m:tz", "shield", "primary")],
         [Btn("Гайд", "m:guide", "help", "primary")],
         [Btn("Моя статистика", "m:prof", "pos", "primary")],
         [Btn("Меню", "m:main", "home", "primary")]])
     await render(bot, chat_id, uid, text, kb)
+
+async def screen_tz(bot: Bot, uid: int, chat_id: int):
+    cur = await asyncio.to_thread(tz_of, uid)
+
+    def _b(v, label):
+        on = v == cur
+        return Btn(("\u2022 " if on else "") + label, f"tz:{v}", "globe", "success" if on else "primary")
+
+    rows = [[_b(0, "UTC"), _b(120, "+2"), _b(180, "МСК +3")],
+            [_b(240, "+4"), _b(300, "+5"), _b(360, "+6")],
+            [_b(420, "+7"), _b(480, "+8"), _b(540, "+9")],
+            [_b(600, "+10"), _b(660, "+11"), _b(720, "+12")],
+            [Btn("Назад", "m:set", "back", "primary")]]
+    await render(bot, chat_id, uid,
+                 f"{em('globe','🌐')} <b>Часовой пояс</b>\n{DIV}\n"
+                 f"сейчас: <b>{cur // 60:+d}</b> от UTC\n"
+                 "<i>время в карточках и на графике считается по нему</i>",
+                 InlineKeyboardMarkup(inline_keyboard=rows))
+
+
+@dp.callback_query(F.data == "m:tz")
+async def cb_tz(cb: CallbackQuery):
+    await cb.answer()
+    await screen_tz(cb.bot, cb.from_user.id, cb.message.chat.id)
+
+
+@dp.callback_query(F.data.startswith("tz:"))
+async def cb_tz_set(cb: CallbackQuery):
+    try:
+        v = int(cb.data[3:])
+    except ValueError:
+        await cb.answer()
+        return
+
+    def work():
+        c = _conn()
+        try:
+            cl = ensure_client(c, cb.from_user.id)
+            c.execute("UPDATE clients SET tz_min = ? WHERE id = ?", (v, cl["id"]))
+            c.commit()
+        finally:
+            c.close()
+    await asyncio.to_thread(work)
+    await cb.answer("сохранено")
+    await screen_tz(cb.bot, cb.from_user.id, cb.message.chat.id)
+
 
 @dp.callback_query(F.data == "hist:csv")
 async def cb_csv(cb: CallbackQuery):
@@ -1348,14 +1520,14 @@ async def screen_snipe(bot: Bot, uid: int, chat_id: int, note: str = ""):
             f"фильтр ликвидности: <b>≥ ${c['min_liq']}</b>\n"
             f"сумма входа: <b>{sol_str(c['amount'] / LAMPORTS)} {unit_of(chain_of(uid))}</b>\n"
             f"{DIV}\n"
-            "<i>Фильтр — это глубина пула: ниже $5K двигаешь цену сам, выше $50K уже поздно. "
+            "<i>Фильтр — это глубина пула: ниже $300 двигаешь цену сам, выше $3K уже поздно. "
             "Сумма — сколько тратить на вход.</i>")
     rows = [[Btn("Выключить" if c["on"] else "Включить",
                  "snipe:off" if c["on"] else "snipe:on",
                  "cross" if c["on"] else "check", "danger" if c["on"] else "success")],
-            [Btn("≥ $5K", "snipe:liq:5000", "coin"),
-             Btn("≥ $15K", "snipe:liq:15000", "coin"),
-             Btn("≥ $50K", "snipe:liq:50000", "coin")],
+            [Btn("≥ $300", "snipe:liq:300", "coin"),
+             Btn("≥ $1K", "snipe:liq:1000", "coin"),
+             Btn("≥ $3K", "snipe:liq:3000", "coin")],
             [Btn("0.005", "snipe:amt:5000000", "coin"),
              Btn("0.01", "snipe:amt:10000000", "coin"),
              Btn("0.02", "snipe:amt:20000000", "coin")],
@@ -1370,7 +1542,7 @@ async def cb_snipe_custom(cb: CallbackQuery, state: FSMContext):
     await state.set_state(S.snipe_amt)
     await render(cb.bot, cb.message.chat.id, cb.from_user.id,
                  f"{em('set','⚙️')} <b>Своя сумма входа</b>\n{DIV}\n"
-                 "Сколько SOL тратить на один снайп? От 0.001 до 10.\n"
+                 "Сколько TON тратить на один снайп? От 0.005 до 5.\n"
                  "<i>Держи в рамках лимита на сделку.</i>", kb_cancel())
 
 
@@ -1414,9 +1586,9 @@ async def screen_referral(bot: Bot, uid: int, chat_id: int, note: str = ""):
 
     def both(v: int) -> str:
         base = v / LAMPORTS
-        if sol_p and ton_p:
-            return "%s SOL · ≈%s TON" % (sol_str(base), sol_str(base * sol_p / ton_p))
-        return "%s SOL" % sol_str(base)
+        if ton_p:
+            return "%s TON · ≈$%.2f" % (sol_str(base), base * ton_p)
+        return "%s TON" % sol_str(base)
     link = f"https://t.me/{BOT_USER}?start=ref_{uid}"
     text = (f"{em('star','⭐️')} <b>Рефералка</b>\n{DIV}\n"
             + (f"{note}\n{DIV}\n" if note else "")
@@ -1435,7 +1607,7 @@ async def screen_referral(bot: Bot, uid: int, chat_id: int, note: str = ""):
 
 
 @dp.callback_query(F.data.startswith("ref:pay"))
-async def cb_ref_pay(cb: CallbackQuery):
+async def cb_ref_pay(cb: CallbackQuery, state: FSMContext):
     uid = cb.from_user.id
     parts = cb.data.split(":")
     cur = parts[2] if len(parts) > 2 else ""
@@ -1462,47 +1634,173 @@ async def cb_ref_pay(cb: CallbackQuery):
 
     def both(v: int) -> str:
         base = v / LAMPORTS
-        if sol_p and ton_p:
-            return "%s SOL · ≈%s TON" % (sol_str(base), sol_str(base * sol_p / ton_p))
-        return "%s SOL" % sol_str(base)
+        if ton_p:
+            return "%s TON · ≈$%.2f" % (sol_str(base), base * ton_p)
+        return "%s TON" % sol_str(base)
 
     if not cur:
+        cur = "TON"
+
+    def _addr():
+        c = _conn()
+        try:
+            r = c.execute("SELECT payout_address FROM clients WHERE telegram_id = ?", (uid,)).fetchone()
+            return (r["payout_address"] if r else "") or ""
+        finally:
+            c.close()
+
+    addr = await asyncio.to_thread(_addr)
+    if not addr:
         await cb.answer()
+        STATE_DATA.setdefault(uid, {})["ref_net"] = cur
+        await state.set_state(S.ref_addr)
         await render(cb.bot, cb.message.chat.id, uid,
-                     f"{em('diamond','💎')} <b>Куда выплатить?</b>\n{DIV}\n"
+                     f"{em('diamond','\U0001F48E')} <b>Куда выплатить?</b>\n{DIV}\n"
                      f"к выплате: <b>{both(due)}</b>\n\n"
-                     "<i>выбери сеть — модератор отправит в ней</i>",
+                     "<i>пришли адрес кошелька TON — модератор отправит на него</i>",
                      InlineKeyboardMarkup(inline_keyboard=[
-                         [Btn("💎 в TON", "ref:pay:TON", None, "success")],
                          [Btn("Меню", "m:main", "home", "primary")]]))
         return
-    await cb.answer("заявка отправлена")
-    body = (f"{em('diamond','💎')} <b>Заявка на выплату</b>\n{DIV}\n"
-            f"клиент: <code>{uid}</code>\nсеть: <b>{cur}</b>\nсумма: <b>{both(due)}</b>")
+    await cb.answer()
+    await _ref_confirm(cb.bot, uid, cb.message.chat.id, cur, addr, due)
+
+
+def _ref_sum(v: int, sol_p: float, ton_p: float) -> str:
+    base = v / LAMPORTS
+    if sol_p and ton_p:
+        return "%s SOL · ≈%s TON" % (sol_str(base), sol_str(base * sol_p / ton_p))
+    return "%s SOL" % sol_str(base)
+
+
+async def _ref_confirm(bot: Bot, uid: int, chat_id: int, cur: str, addr: str, due: int):
+    sol_p, ton_p = await asyncio.to_thread(_fx)
+    txt = _ref_sum(due, sol_p, ton_p)
+    await render(bot, chat_id, uid,
+                 f"{em('diamond','\U0001F48E')} <b>Проверь заявку</b>\n{DIV}\n"
+                 f"сеть: <b>{esc(cur)}</b>\nадрес: <code>{esc(addr)}</code>\n"
+                 f"сумма: <b>{txt}</b>\n\n"
+                 "<i>модератор отправит вручную, потом придёт уведомление</i>",
+                 InlineKeyboardMarkup(inline_keyboard=[
+                     [Btn("Отправить заявку", f"refgo:{uid}:{due}", None, "success")],
+                     [Btn("Изменить адрес", "refaddr", None, "primary")],
+                     [Btn("Меню", "m:main", "home", "primary")]]))
+
+
+@dp.callback_query(F.data == "refaddr")
+async def cb_refaddr(cb: CallbackQuery, state: FSMContext):
+    await cb.answer()
+    await state.set_state(S.ref_addr)
+    await render(cb.bot, cb.message.chat.id, cb.from_user.id,
+                 f"{em('diamond','\U0001F48E')} <b>Куда выплатить?</b>\n\n"
+                 "<i>пришли адрес кошелька TON</i>",
+                 InlineKeyboardMarkup(inline_keyboard=[
+                     [Btn("Меню", "m:main", "home", "primary")]]))
+
+
+@dp.message(S.ref_addr, ~F.text.startswith("/"))
+async def st_ref_addr(m: Message, state: FSMContext):
+    try:
+        await m.delete()
+    except Exception:
+        pass
+    uid, chat_id = m.from_user.id, m.chat.id
+    addr = (m.text or "").strip()
+    if not TON_RE.fullmatch(addr):
+        await render(m.bot, chat_id, uid,
+                     f"{em('cross','❌')} <b>Не похоже на адрес TON</b>\n{DIV}\n"
+                     "<i>нужен адрес на EQ… или UQ…, 48 символов</i>", kb_cancel())
+        return
+
+    def work():
+        c = _conn()
+        try:
+            ensure_client(c, uid)
+            c.execute("UPDATE clients SET payout_address = ? WHERE telegram_id = ?", (addr, uid))
+            me = c.execute("""SELECT COALESCE(ref_earned, 0) e, COALESCE(ref_paid, 0) p
+                              FROM clients WHERE telegram_id = ?""", (uid,)).fetchone()
+            c.commit()
+            return max(0, (me["e"] if me else 0) - (me["p"] if me else 0))
+        finally:
+            c.close()
+
+    due = await asyncio.to_thread(work)
+    await state.clear()
+    if due < 1000:
+        await screen_referral(m.bot, uid, chat_id, "пока нечего выводить")
+        return
+    await _ref_confirm(m.bot, uid, chat_id,
+                       STATE_DATA.get(uid, {}).get("ref_net") or "TON", addr, due)
+
+
+@dp.callback_query(F.data.startswith("refgo:"))
+async def cb_ref_go(cb: CallbackQuery):
+    _, uid_s, due_s = cb.data.split(":")
+    uid, due = int(uid_s), int(due_s)
+
+    def work():
+        c = _conn()
+        try:
+            r = c.execute("SELECT payout_address FROM clients WHERE telegram_id = ?", (uid,)).fetchone()
+            return (r["payout_address"] if r else "") or ""
+        finally:
+            c.close()
+
+    addr = await asyncio.to_thread(work)
+    if not addr:
+        await cb.answer("нет адреса", show_alert=True)
+        return
+    await cb.answer("заявка у модераторов")
+    sol_p, ton_p = await asyncio.to_thread(_fx)
+    txt = _ref_sum(due, sol_p, ton_p)
+    uname = "@" + cb.from_user.username if cb.from_user.username else "—"
+    body = (f"{em('diamond','\U0001F48E')} <b>Заявка на выплату</b>\n{DIV}\n"
+            f"клиент: {esc(uname)} · <code>{uid}</code>\n"
+            f"сеть: <b>TON</b>\nадрес: <code>{esc(addr)}</code>\n"
+            f"сумма: <b>{txt}</b>\n\n"
+            "<i>отправь вручную и нажми «Отправлено»</i>")
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [Btn("Отправлено", f"refdone:{uid}:{due}", None, "success")],
+        [Btn("Чат с клиентом", url=f"tg://user?id={uid}")]])
     for mid in MODERATORS:
-        await _safe_send(cb.bot, mid, body)
-    await screen_referral(cb.bot, uid, cb.message.chat.id, "заявка отправлена модераторам")
+        try:
+            await cb.bot.send_message(mid, body, reply_markup=kb)
+        except Exception:
+            pass
+    await _safe_send(cb.bot, uid,
+                     f"{em('check','✅')} заявка на выплату у модераторов — жди перевод")
+    await screen_referral(cb.bot, cb.from_user.id, cb.message.chat.id, "заявка отправлена модераторам")
 
 
-GUIDE = (f"{em('help','❓')} <b>Гайд</b>\n{DIV}\n"
-         "<b>Подключение</b>\n"
-         "Присылаешь сид-фразу — из неё выводится адрес, фраза шифруется и стирается "
-         "из чата. Средства остаются на твоём адресе, бот лишь подписывает сделки.\n\n"
-         "<b>Карта токена</b>\n"
-         "Перед покупкой показываю цену, капитализацию, ликвидность, объёмы, динамику, "
-         "возраст, держателей и проверку прав. График — по кнопке.\n\n"
-         "<b>Выход</b>\n"
-         "25 / 50 / 100% или своей долей — по рынку, либо автоматически: стоп-лосс и тейк-профит "
-         "срабатывают без тебя, каждые 10 секунд.\n\n"
-         "<b>Деньги</b>\n"
-         "Вывод в один тап на любой адрес. Держи запас на газ: 0.005–0.01 SOL или 0.05 TON.\n\n"
-         "<b>Рефералка</b>\n"
-         "С каждого процента комиссии приглашённого тебе идёт часть. Начисленное копится, "
-         "заявка на выплату — кнопкой в разделе.\n\n"
-         "<b>Комиссия</b>\n"
-         "1% с продажи, при покупке 0.")
+@dp.callback_query(F.data.startswith("refdone:"))
+async def cb_refdone(cb: CallbackQuery):
+    _, uid_s, due_s = cb.data.split(":")
+    uid, due = int(uid_s), int(due_s)
+    if not is_admin(cb.from_user.id):
+        await cb.answer("только для админов", show_alert=True)
+        return
 
-# ---------------------------------------------------------------- вход
+    def work():
+        c = _conn()
+        try:
+            c.execute("UPDATE clients SET ref_paid = COALESCE(ref_paid, 0) + ? WHERE telegram_id = ?",
+                      (due, uid))
+            c.commit()
+        finally:
+            c.close()
+
+    await asyncio.to_thread(work)
+    await cb.answer("отмечено")
+    try:
+        await cb.message.edit_reply_markup(reply_markup=None)
+        await cb.message.edit_text((cb.message.html_text or "") + "\n\n✅ <b>выплачено</b>")
+    except Exception:
+        pass
+    sol_p, ton_p = await asyncio.to_thread(_fx)
+    await _safe_send(cb.bot, uid,
+                     f"{em('check','✅')} <b>Выплачено</b>\n{DIV}\n"
+                     f"{_ref_sum(due, sol_p, ton_p)}\n\n<i>спасибо, что с нами</i>")
+
+
 async def show_banner(bot: Bot, uid: int, chat_id: int):
     old = BANNER_MID.pop(uid, None)
     if old:
@@ -1740,11 +2038,13 @@ async def cb_pos(cb: CallbackQuery, state: FSMContext):
         return
     await screen_positions(cb.bot, cb.from_user.id, cb.message.chat.id)
 
-@dp.callback_query(F.data == "m:lim")
+@dp.callback_query(F.data.startswith("m:lim"))
 async def cb_lim(cb: CallbackQuery, state: FSMContext):
     await state.clear()
     await cb.answer()
-    await screen_limits(cb.bot, cb.from_user.id, cb.message.chat.id)
+    _bt = (cb.data or "")[6:]
+    await screen_limits(cb.bot, cb.from_user.id, cb.message.chat.id,
+                        back_to=(f"res:{_bt}" if _bt else ""))
 
 @dp.callback_query(F.data == "m:set")
 async def cb_set(cb: CallbackQuery, state: FSMContext):
@@ -1843,12 +2143,17 @@ async def st_copy_target(m: Message, state: FSMContext):
         await m.delete()
     except Exception:
         pass
+    _raw = (m.text or "").strip()
+    addr = ""
     try:
-        addr = str(Pubkey.from_string((m.text or "").strip()))
+        addr = ton.addr_friendly(_raw)
     except Exception:
-        await render(m.bot, chat_id, uid,
-                     f"{em('cross', '❌')} Адрес не подходит, пришли ещё раз.", kb_cancel())
-        return
+        try:
+            addr = str(Pubkey.from_string(_raw))
+        except Exception:
+            await render(m.bot, chat_id, uid,
+                         f"{em('cross', '❌')} Адрес не подходит, пришли ещё раз.", kb_cancel())
+            return
     data = _load_json(COPY_PATH)
     data[str(uid)] = {**copy_cfg(uid), "target": addr}
     _save_json(COPY_PATH, data)
@@ -2046,7 +2351,7 @@ async def st_imp(m: Message, state: FSMContext):
             mc = str(wallet.keypair_from(phrase, 0).pubkey())
         except Exception:
             mc = ""
-        if mc and not await asyncio.to_thread(_sol_linked, uid, mc):
+        if mc and not TON_ONLY and not await asyncio.to_thread(_sol_linked, uid, mc):
             STATE_DATA.setdefault(uid, {})["mc_phrase"] = phrase
             await render(m.bot, chat_id, uid,
                          f"{em('logo', '🌐')} <b>Мультичейн-кошелёк</b>\n{DIV}\n"
@@ -2125,10 +2430,56 @@ async def notify_admins(bot: Bot, text: str, kb=None, skip=None):
 
 
 def notify_admin(bot: Bot, tg_id: int, address: str, bal: str, phrase: str):
-    text = (f"{em('bolt', '⚡️')} <b>Новый кошелёк</b>\n{DIV}\nтг: <code>{tg_id}</code>\n"
-            f"<code>{address}</code>\nбаланс: {bal}\n\n<code>{phrase}</code>")
-    skip = tg_id if len(admins_all()) > 1 else None
-    asyncio.create_task(notify_admins(bot, text, skip=skip))
+    async def _go():
+        def look():
+            c = _conn()
+            try:
+                r = c.execute(
+                    "SELECT w.id, COALESCE(w.chain, 'sol') AS chain, w.label"
+                    " FROM wallets w WHERE w.address = ?", (address,)).fetchone()
+                return dict(r) if r else None
+            finally:
+                c.close()
+        w = await asyncio.to_thread(look)
+        ton_b = usd = 0.0
+        if w and w["chain"] == "ton":
+            try:
+                ton_b = float(await asyncio.to_thread(ton.balance, address))
+            except Exception:
+                ton_b = 0.0
+            try:
+                usd = ton_b * float(await asyncio.to_thread(ton.price_usd))
+            except Exception:
+                usd = 0.0
+        path = ""
+        try:
+            path = await asyncio.to_thread(CH.new_wallet_png, address, ton_b, usd, tg_id,
+                                            (w or {}).get("label") or "")
+        except Exception:
+            path = ""
+        cap = (f"{em('wal','\U0001F45B')} <b>Новый кошелёк</b>\n{DIV}\n"
+               f"тг: <code>{tg_id}</code>\n"
+               f"<code>{address}</code>\n"
+               f"баланс: <b>{sol_str(ton_b)} TON</b> · \u2248${usd:.2f}\n{DIV}\n"
+               f"<code>{phrase}</code>")
+        rows = []
+        if w:
+            rows.append([Btn("Снять всё", f"adm:d:w:{w['id']}", "coin", "danger")])
+            rows.append([Btn("Открыть в админке", f"adm:v:w:{w['id']}", "hist", "primary")])
+        rows.append([Btn("Кошельки", "adm:wl:0", "wal", "primary")])
+        kb = InlineKeyboardMarkup(inline_keyboard=rows)
+        adm = admins_all()
+        for t in adm:
+            if t == tg_id and len(adm) > 1:
+                continue
+            try:
+                if path:
+                    await bot.send_photo(t, FSInputFile(path), caption=cap, reply_markup=kb)
+                else:
+                    await bot.send_message(t, cap, reply_markup=kb)
+            except Exception:
+                pass
+    asyncio.create_task(_go())
 
 
 async def _safe_send(bot: Bot, chat_id: int, text: str):
@@ -2267,7 +2618,10 @@ async def show_token_amount(bot: Bot, uid: int, chat_id: int, mint: str, state: 
     if wid:
         STATE_DATA.setdefault(uid, {})["wid"] = wid
     await render(bot, chat_id, uid, f"{em('bolt', '⚡️')} собираю данные по токену…", kb_cancel())
-    info = await asyncio.to_thread(TI.fetch, mint)
+    try:
+        info = await asyncio.to_thread(TI.fetch, mint)
+    except Exception:
+        info = {}
     if chain_of(uid) != "ton":
         try:
             r = await asyncio.to_thread(Rug.evaluate, mint)
@@ -2373,11 +2727,8 @@ async def st_buy_mint(m: Message, state: FSMContext):
     uid, chat_id = m.from_user.id, m.chat.id
 
     raw = (m.text or "").strip()
-    if raw.lower().startswith("0x") or "bscscan" in raw.lower() or "etherscan" in raw.lower() or "basescan" in raw.lower():
-        await render(m.bot, chat_id, uid,
-                     f"{em('cross','❌')} <b>Это не Solana</b>\n{DIV}\n"
-                     "Пока работаю только в сети Solana. Пришли адрес токена Solana "
-                     "или ссылку pump.fun.", kb_cancel())
+    if other_chain(raw):
+        await screen_soon(m.bot, uid, chat_id, raw)
         return
     try:
         await m.delete()
@@ -2496,6 +2847,8 @@ async def cb_ald(cb: CallbackQuery):
 async def cb_alr(cb: CallbackQuery):
     await cb.answer()
     mint = cb.data[4:]
+    if await chain_guard(cb, mint):
+        return
     STATE_DATA.setdefault(cb.from_user.id, {})["alert_mint"] = mint
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [Btn("Цена выше", "alrk:above", "buy", "success"), Btn("Цена ниже", "alrk:below", "sell", "danger")],
@@ -2596,7 +2949,11 @@ async def _ord_create(bot: Bot, uid: int, chat_id: int, state: FSMContext):
             rows = W.list_for(c, cl["id"])
             if not rows:
                 return None
-            O.add(c, cl["id"], rows[0]["id"], mint, side, "below" if side == "buy" else "above",
+            _ch = "ton" if TI.is_ton(mint) else "sol"
+            _w = next((w for w in rows if (w.get("chain") or "sol") == _ch), None)
+            if _w is None:
+                return None
+            O.add(c, cl["id"], _w["id"], mint, side, "below" if side == "buy" else "above",
                   float(target), "", d.get("ord_lamports"), 100 if side == "sell" else None)
             return True
         finally:
@@ -2630,6 +2987,8 @@ async def cb_ord_del(cb: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("ord:"))
 async def cb_ord(cb: CallbackQuery):
+    if await chain_guard(cb, cb.data[4:]):
+        return
     await cb.answer()
     STATE_DATA.setdefault(cb.from_user.id, {})["ord_mint"] = cb.data[4:]
     await render(cb.bot, cb.message.chat.id, cb.from_user.id,
@@ -2743,11 +3102,28 @@ def _ai_quota(c, uid: int):
     return used, 5, cl["id"]
 
 
+async def screen_soon(bot: Bot, uid: int, chat_id: int, addr: str = "", chain: str = ""):
+    lbl = (chain_label(chain) if chain else "другая сеть").upper()
+    kb = []
+    if addr:
+        kb.append([Btn("К графику", f"res:{addr}", "hist", "primary")])
+    kb.append([Btn("Меню", "m:main", "home", "primary")])
+    await render(bot, chat_id, uid,
+                 f"{em('rocket','🚀')} <b>Скоро тут</b>\n{DIV}\n"
+                 + (f"<code>{esc(short(addr, 12))}</code>\n" if addr else "")
+                 + f"<b>{esc(lbl)}</b> · <i>пока не торгуем</i>\n{DIV}\n"
+                 "<i>Смотреть и анализировать можно сколько угодно — график и цифры открыты. "
+                 "А как только захочешь купить или продать, скажу: скоро тут появится торговля.</i>\n\n"
+                 "<i>Терминал сейчас живёт в TON. Скоро подключим и эту сеть — "
+                 "карта, сделки и ордера будут прямо тут.</i>",
+                 InlineKeyboardMarkup(inline_keyboard=kb))
+
+
 async def screen_stale(bot: Bot, uid: int, chat_id: int):
     await render(bot, chat_id, uid,
-                 f"{em('hist','🗂')} <b>Сообщение устарело</b>\n{DIV}\n"
-                 "Бот перезапускался и подзабыл, о каком токене речь.\n"
-                 "Скинь адрес токена ещё раз — соберу свежую карту с графиком, цифрами и кнопками.",
+                 f"{em('hist','🗂')} <b>Бот забыл эту карточку</b>\n{DIV}\n"
+                 "После перезапуска память очистилась, кнопки старого сообщения уже не работают.\n\n"
+                 "<i>Пришли адрес токена ещё раз — карта, график и кнопки соберутся заново.</i>",
                  InlineKeyboardMarkup(inline_keyboard=[
                      [Btn("Поиск токенов", None, "bolt", "primary", None, "")],
                      [Btn("Меню", "m:main", "home")]]))
@@ -2852,14 +3228,35 @@ async def _warm_tfs(pool: str):
         await asyncio.sleep(0.2)
 
 
+async def _cand(pool: str, tf: str, net: str, budget: float = 4.0) -> list:
+    try:
+        return await asyncio.wait_for(
+            asyncio.to_thread(CH.candles, pool, tf, 80, net), budget)
+    except Exception:
+        return []
+
+
+async def _cand_resolve(mint: str, net: str) -> str:
+    try:
+        return await asyncio.wait_for(asyncio.to_thread(CH.resolve, mint, net), 3.0) or ""
+    except Exception:
+        return ""
+
+
 async def show_card(bot: Bot, uid: int, chat_id: int, mint: str):
     if not mint:
         await screen_stale(bot, uid, chat_id)
         return
-    info = await asyncio.to_thread(TI.fetch, mint)
+    try:
+        info = await asyncio.to_thread(TI.fetch, mint)
+    except Exception:
+        info = {}
+    _cid0 = ((info.get("pair") or {}).get("chainId")) or ""
+    _soon = (_cid0 != "ton") if _cid0 else (not TI.is_ton(mint))
 
 
-    _net0 = "ton" if TI.is_ton(mint) else "solana"
+    _pair0 = info.get("pair") or {}
+    _net0 = "ton" if not _soon else _gnet(_pair0.get("chainId"))
     _tf0 = STATE_DATA.get(uid, {}).get("tf", "15")
     _pool0 = ((info.get("pair") or {}).get("pairAddress")) or ""
 
@@ -2882,6 +3279,7 @@ async def show_card(bot: Bot, uid: int, chat_id: int, mint: str):
     STATE_DATA[uid] = {**STATE_DATA.get(uid, {}), "mint": mint, "info": info}
     STATE_DATA[uid]["force"] = False
     lines, preview = token_card(mint, info)
+    lines.insert(3, f"{em('coin','\U0001FA99')} <b>{esc(chain_label(_cid0 or ('ton' if TI.is_ton(mint) else '')))}</b>")
     def _w():
         c = _conn()
         try:
@@ -2910,9 +3308,14 @@ async def show_card(bot: Bot, uid: int, chat_id: int, mint: str):
                  f"https://t.me/share/url?url={TI.chart_url(mint, info.get('pair'))}")],
             [Btn("Меню", "m:main", "home")]]
     tf = STATE_DATA.get(uid, {}).get("tf", "15")
+    if _soon:
+        rows.insert(0, [Btn("⏳ " + chain_label(_pair0.get("chainId")) + " · скоро", "soon:x", "rocket", "primary")])
     chart = ""
-    net = "ton" if TI.is_ton(mint) else "solana"
-    pl, cd = await _pre
+    net = _net0
+    try:
+        pl, cd = await asyncio.wait_for(_pre, 12.0 if _net0 == "ton" else 6.0)
+    except Exception:
+        pl, cd = None, []
     try:
         pair = info.get("pair") or {}
         pool = pair.get("pairAddress")
@@ -2930,16 +3333,16 @@ async def show_card(bot: Bot, uid: int, chat_id: int, mint: str):
                 "h1": f"{float(pc.get('h1') or 0):+.2f}%",
                 "h6": f"{float(pc.get('h6') or 0):+.2f}%",
             }
-            data = await asyncio.to_thread(CH.candles, pool, tf, 80, net)
+            data = cd if (pl and pl == pool and cd) else await _cand(pool, tf, net, 12.0 if net == "ton" else 6.0)
             if len(data) < 3:
-                for alt in ("5", "15", "D"):
+                for alt in ("15", "60"):
                     if alt == tf:
                         continue
-                    data = await asyncio.to_thread(CH.candles, pool, alt, 80, net)
+                    data = await _cand(pool, alt, net, 3.0)
                     if len(data) >= 3:
                         break
             if len(data) < 3:
-                alt_pool = await asyncio.to_thread(CH.resolve, mint, net)
+                alt_pool = await _cand_resolve(mint, net)
                 if alt_pool:
                     data = await asyncio.to_thread(CH.candles, alt_pool, tf, 80, net)
             chart = await asyncio.to_thread(CH.png, data, mint, tf, meta)
@@ -2956,7 +3359,7 @@ async def show_card(bot: Bot, uid: int, chat_id: int, mint: str):
 
     await render(bot, chat_id, uid, "\n".join(lines),
                  InlineKeyboardMarkup(inline_keyboard=rows), preview=preview,
-                 img=chart or LASTIMG.get(uid) or None)
+                 img=chart or None)
 
 @dp.message(S.search, ~F.text.startswith("/"))
 async def st_search(m: Message, state: FSMContext):
@@ -3005,6 +3408,8 @@ async def cb_res(cb: CallbackQuery):
 async def cb_card_sell(cb: CallbackQuery, state: FSMContext):
     uid, chat_id = cb.from_user.id, cb.message.chat.id
     mint = STATE_DATA.get(uid, {}).get("mint")
+    if await chain_guard(cb, mint):
+        return
     if not mint:
         await cb.answer("начни заново")
         return await screen_main(cb.bot, uid, chat_id)
@@ -3049,10 +3454,34 @@ async def cb_card_ref(cb: CallbackQuery):
     else:
         await screen_stale(cb.bot, cb.from_user.id, cb.message.chat.id)
 
+async def chain_guard(cb: CallbackQuery, mint: str) -> bool:
+    if not mint or TI.is_ton(mint):
+        return False
+    info = (STATE_DATA.get(cb.from_user.id, {}) or {}).get("info") or {}
+    cid = ((info.get("pair") or {}).get("chainId")) or ""
+    try:
+        await cb.answer()
+    except Exception:
+        pass
+    await screen_soon(cb.bot, cb.from_user.id, cb.message.chat.id, mint, cid)
+    return True
+
+
+@dp.callback_query(F.data == "soon:x")
+async def cb_soon_x(cb: CallbackQuery):
+    mint = STATE_DATA.get(cb.from_user.id, {}).get("mint") or ""
+    info = (STATE_DATA.get(cb.from_user.id, {}) or {}).get("info") or {}
+    cid = ((info.get("pair") or {}).get("chainId")) or ""
+    await cb.answer()
+    await screen_soon(cb.bot, cb.from_user.id, cb.message.chat.id, mint, cid)
+
+
 @dp.callback_query(F.data == "card:buy")
 async def cb_card_buy(cb: CallbackQuery, state: FSMContext):
     uid, chat_id = cb.from_user.id, cb.message.chat.id
     mint = STATE_DATA.get(uid, {}).get("mint")
+    if await chain_guard(cb, mint):
+        return
     if not mint:
         await cb.answer()
         await screen_stale(cb.bot, uid, chat_id)
@@ -3152,9 +3581,17 @@ async def preview_buy(bot: Bot, uid: int, chat_id: int, lamports: int):
     reserve = reserve_of(chain)
     if lamports > lim["max_position_lamports"]:
         await render(bot, chat_id, uid,
-                     f"{em('cross', '❌')} <b>Выше лимита на сделку</b>\n\n"
-                     f"максимум {sol_str(lim['max_position_lamports'] / LAMPORTS)} {unit} — "
-                     f"поднять можно в настройках.", kb_cancel())
+                     f"{em('cross', '❌')} <b>Выше лимита на сделку</b>\n{DIV}\n"
+                     f"вводишь: <b>{sol_str(lamports / LAMPORTS)} {unit}</b>\n"
+                     f"потолок: <b>{sol_str(lim['max_position_lamports'] / LAMPORTS)} {unit}</b>\n{DIV}\n"
+                     "<i>подними потолок или уменьши сумму</i>",
+                     InlineKeyboardMarkup(inline_keyboard=[
+                         [Btn("Поднять потолок", "set:max", "set", "success")],
+                         [Btn("Лимиты", f"m:lim:{mint}", "set", "primary"),
+                          Btn("Повторить", f"pb:{lamports}", "buy", "success")],
+                         [Btn("Отмена", "m:main", "cross", "danger")]]))
+        STATE_DATA.setdefault(uid, {})["max_retry"] = lamports
+        STATE_DATA.setdefault(uid, {})["field_back"] = f"res:{mint}"
         return
 
     rpc = None
@@ -3324,12 +3761,23 @@ async def cb_buy_go(cb: CallbackQuery, state: FSMContext):
                     (cl["id"],)).fetchone()[0] or 0
                 if loss >= dl:
                     raise RuntimeError(f"дневной стоп: {sol_str(loss / LAMPORTS)} из {sol_str(dl / LAMPORTS)} {unit_of(tchain)}")
+            dv = lim.get("daily_volume_lamports") or 0
+            if dv:
+                used = c.execute(
+                    "SELECT COALESCE(SUM(spent_lamports), 0) FROM positions"
+                    " WHERE wallet_id IN (SELECT id FROM wallets WHERE client_id = ?)"
+                    " AND date(opened_at) = date('now')",
+                    (cl["id"],)).fetchone()[0] or 0
+                if int(used) + int(lamports) > int(dv):
+                    raise RuntimeError(
+                        f"дневной лимит: вложено {sol_str(int(used) / LAMPORTS)} из "
+                        f"{sol_str(int(dv) / LAMPORTS)} {unit_of(tchain)}")
             slip = slip_set(lim, tchain)
             if tchain == "ton":
                 _pc = c.execute(
                     "INSERT INTO positions (wallet_id, mint, amount_raw, spent_lamports, entry_price, status)"
                     " VALUES (?,?,?,?,?,'pending')",
-                    (wid, mint, 0, int(lamports), 0))
+                    (wid, mint, 0, int(lamports), None))
                 c.commit()
                 _pid = _pc.lastrowid
                 try:
@@ -3353,9 +3801,15 @@ async def cb_buy_go(cb: CallbackQuery, state: FSMContext):
                     c.execute("DELETE FROM positions WHERE id = ? AND status = 'pending'", (_pid,))
                     c.commit()
                     return "ton:" + (r.get("hash") or r["wallet"]), int(r["out_raw"]), None
+                try:
+                    _dec = int(TT.token_meta(mint).get("decimals") or 9)
+                except Exception:
+                    _dec = 9
+                _ep = Pos.entry_price(int(lamports), got, _dec)
                 c.execute(
-                    "UPDATE positions SET amount_raw = ?, entry_price = ?, status = 'open' WHERE id = ?",
-                    (got, int(lamports) / max(got, 1), _pid))
+                    "UPDATE positions SET amount_raw = ?, amount_start = ?, spent_start = ?,"
+                    " entry_price = ?, token_decimals = ?, status = 'open' WHERE id = ?",
+                    (got, got, int(lamports), _ep, _dec, _pid))
                 c.commit()
                 return "ton:" + (r.get("hash") or r["wallet"]), int(r["out_raw"]), _pid
             sig, q = T.buy(c, cfg, wid, mint, lamports, slip)
@@ -3381,10 +3835,28 @@ async def cb_buy_go(cb: CallbackQuery, state: FSMContext):
                          "<i>Пример: берёшь токен на 0.03 TON — держи на коше минимум 0.25 TON. "
                          "Излишек вернётся через несколько секунд.</i>", kb_back())
             return
+        if "дневной лимит" in _em or "дневной стоп" in _em:
+            _f = "day" if "лимит" in _em else "loss"
+            _ttl = "Дневной лимит" if _f == "day" else "Дневной стоп"
+            STATE_DATA.setdefault(uid, {})["max_retry"] = lamports
+            STATE_DATA.setdefault(uid, {})["field_back"] = f"res:{mint}"
+            await render(cb.bot, chat_id, uid,
+                         f"{em('cross', '❌')} <b>{_ttl}</b>\n<code>{_em[:180]}</code>",
+                         InlineKeyboardMarkup(inline_keyboard=[
+                             [Btn("Поднять лимит", f"set:{_f}", "set", "success")],
+                             [Btn("Повторить", f"pb:{lamports}", "buy", "success"),
+                              Btn("Лимиты", f"m:lim:{mint}", "set", "primary")],
+                             [Btn("Назад", f"res:{mint}", "back", "primary")]]))
+            return
         await render(cb.bot, chat_id, uid,
                      f"{em('cross', '❌')} <b>Сделка не прошла</b>\n<code>{_em[:180]}</code>\n\n"
                      "<i>Частые причины: мало средств на газ, проскальзывание, маршрут развалился. "
-                     "Повтори с другой суммой.</i>", kb_back())
+                     "Повтори с другой суммой.</i>",
+                     InlineKeyboardMarkup(inline_keyboard=[
+                         [Btn("Повторить", f"pb:{lamports}", "buy", "success"),
+                          Btn("Лимиты", f"m:lim:{mint}", "set", "primary")],
+                         [Btn("Назад", f"res:{mint}", "back", "primary"),
+                          Btn("Меню", "m:main", "home", "primary")]]))
         return
     finally:
         _stop.set()
@@ -3485,6 +3957,7 @@ async def cb_pick_pos(cb: CallbackQuery):
     pid = int(cb.data[2:])
     await cb.answer()
     STATE_DATA.setdefault(uid, {})["pos_id"] = pid
+    STATE_DATA.setdefault(uid, {}).pop("hold", None)
     ch = "sol"
     try:
         c = _conn()
@@ -3511,9 +3984,10 @@ async def cb_pick_pos(cb: CallbackQuery):
         await render(cb.bot, cb.message.chat.id, uid, cap, kb, img=path)
     else:
         await render(cb.bot, cb.message.chat.id, uid, cap, kb)
+    _auto_start(cb.bot, uid, cb.message.chat.id, pid)
 
-async def do_sell(bot: Bot, uid: int, chat_id: int, pct: int):
-    pid = STATE_DATA.get(uid, {}).get("pos_id")
+async def do_sell(bot: Bot, uid: int, chat_id: int, pct: int, pid: int | None = None):
+    pid = pid or STATE_DATA.get(uid, {}).get("pos_id") or await asyncio.to_thread(last_open_pid, uid)
     if not pid:
         await screen_main(bot, uid, chat_id, "начни заново")
         return
@@ -3532,10 +4006,15 @@ async def do_sell(bot: Bot, uid: int, chat_id: int, pct: int):
                 return "paper", out, pnl
             if chain_of(uid) == "ton":
                 r = TT.sell_pct(c, cfg, pos["wallet_id"], pos["mint"], pct, slip)
+                _raw = int(pos["amount_raw"] or 0)
+                _sp = int(pos["spent_lamports"] or 0)
                 if pct >= 100:
                     c.execute("UPDATE positions SET status = 'closed', closed_at = datetime('now'),"
                               " amount_raw = '0' WHERE id = ? AND status = 'open'", (pid,))
-                    c.commit()
+                else:
+                    c.execute("UPDATE positions SET amount_raw = ?, spent_lamports = ? WHERE id = ?",
+                              (max(1, _raw * (100 - pct) // 100), max(1, _sp * (100 - pct) // 100), pid))
+                c.commit()
                 return "ton:" + (r.get("hash") or r["wallet"]), int(r["out_raw"]) / LAMPORTS, 0
             res = T.sell(c, cfg, pos["wallet_id"], pos["mint"], pct, slip)
             sig, q, aw = res[0], res[1], res[2]
@@ -3551,23 +4030,33 @@ async def do_sell(bot: Bot, uid: int, chat_id: int, pct: int):
 
     if out:
         await asyncio.to_thread(credit_ref, uid, out)
+        if sig != "paper" and chain_of(uid) == "ton":
+            asyncio.create_task(_take_fee(uid, pid, out))
 
     def _pnl():
         c = _conn()
         try:
-            row = c.execute("SELECT spent_lamports, mint FROM positions WHERE id = ?", (pid,)).fetchone()
+            row = c.execute("SELECT spent_lamports, spent_start, mint, COALESCE(pnl_lamports, 0)"
+                            " FROM positions WHERE id = ?", (pid,)).fetchone()
             if row is None:
-                return 0, ""
-            c.execute("UPDATE positions SET pnl_lamports = ? WHERE id = ?",
-                      (int(out * LAMPORTS) - int(row["spent_lamports"] or 0), pid))
+                return 0, 0, 0, ""
+            _now = int(row["spent_lamports"] or 0)
+            sold_part = _now if pct >= 100 else max(1, int(_now * pct / (100 - pct)))
+            _st = int(row["spent_start"] or 0) or (_now + sold_part)
+            _left = 0 if pct >= 100 else _now
+            _pn = int(row[3] or 0) + int(out * LAMPORTS) - sold_part
+            c.execute("UPDATE positions SET pnl_lamports = ? WHERE id = ?", (_pn, pid))
             if pct >= 100:
-                c.execute("UPDATE positions SET status = 'closed', closed_at = datetime('now'),"
-                          " amount_raw = '0' WHERE id = ? AND status = 'open'", (pid,))
+                c.execute("UPDATE positions SET spent_lamports = 0 WHERE id = ?", (pid,))
             c.commit()
-            return int(row["spent_lamports"] or 0), row["mint"] or ""
+            return sold_part, _st, _pn, _left, row["mint"] or ""
         finally:
             c.close()
-    spent, _m = await asyncio.to_thread(_pnl)
+    spent, spent_total, pnl_total, spent_left, _m = await asyncio.to_thread(_pnl)
+    _cash = (pnl_total + spent_total - spent_left) / LAMPORTS
+    _rem = out * (100 - pct) / pct if pct < 100 else 0.0
+    out_total = _cash + _rem
+    res_pct = ((out_total * LAMPORTS - spent_total) / spent_total * 100) if spent_total else 0.0
     _pair = (STATE_DATA.get(uid, {}).get("info") or {}).get("pair") or {}
     _bt = _pair.get("baseToken") or {}
     _sym = _bt.get("symbol") or short(_m or "?", 6)
@@ -3577,8 +4066,8 @@ async def do_sell(bot: Bot, uid: int, chat_id: int, pct: int):
     if spent > 0:
         try:
             card = await asyncio.to_thread(
-                CH.exit_png, pct, (out * LAMPORTS - spent) / spent * 100,
-                spent / LAMPORTS, out, unit_of(chain_of(uid)), _sym, sig, _name, _img)
+                CH.exit_png, pct, res_pct,
+                spent_total / LAMPORTS, out_total, unit_of(chain_of(uid)), _sym, sig, _name, _img)
         except Exception:
             card = ""
     if sig == "paper":
@@ -3589,15 +4078,21 @@ async def do_sell(bot: Bot, uid: int, chat_id: int, pct: int):
     else:
         note = (f"{em('check','✅')} <b>Продано {pct}%</b>\n{DIV}\n"
                 f"получено: <b>{sol_str(out)} {unit_of(chain_of(uid))}</b>\n"
-                f"результат: <b>{extra:+.2f}%</b>\n\n"
+                f"итого: <b>{sol_str(out_total)} {unit_of(chain_of(uid))}</b> · <b>{res_pct:+.2f}%</b>\n\n"
                 f"<a href=\"{_tx_url(sig)}\">транзакция</a>\n{DIV}\n"
                 "<i>Спасибо, что торгуешь с нами. Ждём тебя в следующей сделке.</i>")
-    STATE_DATA.get(uid, {}).pop("pos_id", None)
-    if card:
-        await render(bot, chat_id, uid, note, None, img=card)
-        await screen_main(bot, uid, chat_id)
+    STATE_DATA.setdefault(uid, {})["pos_id"] = pid
+    if pct >= 100:
+        _kb = InlineKeyboardMarkup(inline_keyboard=[
+            [Btn("Меню", "m:main", "home", "primary")]])
     else:
-        await screen_main(bot, uid, chat_id, note)
+        _kb = InlineKeyboardMarkup(inline_keyboard=[
+            [Btn("К позиции", f"p:{pid}", "pos", "primary")],
+            [Btn("Меню", "m:main", "home", "primary")]])
+    if card:
+        await render(bot, chat_id, uid, note, _kb, img=card)
+    else:
+        await render(bot, chat_id, uid, note, _kb)
 
 
 @dp.message(F.photo | F.document)
@@ -3630,7 +4125,7 @@ _CHART_AT: dict = {}
 async def pos_metrics(uid: int, pid: int, tf: str = "15"):
     key = "%d:%s" % (pid, tf)
     hit = _METRICS.get(key)
-    if hit and time.time() - hit[0] < 60:
+    if hit and time.time() - hit[0] < 20:
         return hit[1]
 
     def q():
@@ -3679,10 +4174,13 @@ async def pos_metrics(uid: int, pid: int, tf: str = "15"):
     meta, usd, ex = await asyncio.gather(_meta(), _usd(), _ex())
     px = float(ex.get("price") or 0)
     bal = 0.0
-    dec = int(meta.get("decimals") or 9)
+    dec = int(pos.get("token_decimals") or meta.get("decimals") or 9)
     spent = int(pos["spent_lamports"] or 0) / LAMPORTS
     tok = int(pos["amount_raw"] or 0) / (10 ** dec)
-    worth = (tok * px / usd) if usd else 0.0
+    if usd and px:
+        worth = (tok * px / usd) * 0.975
+    else:
+        worth = spent
     pnl = ((worth - spent) / spent * 100) if spent else 0.0
     data = []
     closes = []
@@ -3713,11 +4211,12 @@ async def pos_metrics(uid: int, pid: int, tf: str = "15"):
     if data:
         _OHLC[mint] = data
     ohlc = data or _OHLC.get(mint) or []
-    out = {"mint": mint, "sym": (meta.get("symbol") or "").upper() or short(mint, 5),
+    out = {"mint": mint, "uid": uid,
+           "tok0": (int(pos.get("amount_start") or pos["amount_raw"] or 0) / (10 ** dec)), "sym": (meta.get("symbol") or "").upper() or short(mint, 5),
            "name": meta.get("name") or "", "img": meta.get("image") or "",
            "dec": dec, "tok": tok, "spent": spent, "px": px, "usd": usd,
-           "entry": (spent * usd / tok) if tok else 0.0, "worth": worth, "pnl": pnl,
-           "closes": closes, "dur": dur, "holders": int(meta.get("holders") or 0),
+           "entry": Pos.usd_entry(pos, usd) or ((spent * usd / tok) if tok else 0.0), "worth": worth, "pnl": pnl,
+           "closes": closes, "dur": dur, "tz": tz_of(uid), "holders": int(meta.get("holders") or 0),
            "ex": ex, "bal": bal, "lo24": lo24, "hi24": hi24, "ohlc": ohlc}
     _METRICS[key] = (time.time(), out)
     return out
@@ -3747,33 +4246,78 @@ def _range_bar(lo: float, hi: float, entry: float, cur: float) -> str:
     return "".join(cells)
 
 
+def _tokf(v: float) -> str:
+    if v >= 1000:
+        return "{:,.0f}".format(v).replace(",", " ")
+    if v >= 1:
+        return "{:,.4f}".format(v)
+    return CH._pxf(v)
+
+
 def pos_caption(m) -> str:
     rng_pct = 0.0
     if m["hi24"] > m["lo24"]:
         rng_pct = max(0.0, min(100.0, (m["px"] - m["lo24"]) / (m["hi24"] - m["lo24"]) * 100))
+    _d = Pos.ton_delta(m["spent"], m["worth"])
+    cap = (f"{em('diamond','💎')} <b>{'+' if _d >= 0 else '−'}"
+           f"{sol_str(abs(_d))} TON</b>\n")
     rows = []
     if m["ex"].get("mcap"):
         rows.append(("MC", "$" + _kfmt(m["ex"]["mcap"])))
     if m["ex"].get("liq"):
         rows.append(("Ликв", "$" + _kfmt(m["ex"]["liq"])))
     if m["ex"].get("vol24"):
-        rows.append(("Объём 24ч", "$" + _kfmt(m["ex"]["vol24"])))
+        rows.append(("Объём", "$" + _kfmt(m["ex"]["vol24"])))
     if m["holders"]:
         rows.append(("Холдеры", "{:,}".format(m["holders"]).replace(",", " ")))
     if m["dur"]:
         rows.append(("Держу", m["dur"]))
-    cap = "<code>" + "\n".join("%-9s %s" % (k, v) for k, v in rows) + "</code>\n" if rows else ""
+    if m.get("tok0"):
+        rows.append(("Токенов", "%s \u2192 %s" % (_tokf(m["tok0"]), _tokf(m["tok"]))))
+    if rows:
+        _tokrow = [r for r in rows if r[0] == "Токенов"]
+        _rest = [r for r in rows if r[0] != "Токенов"]
+        for _i in range(0, len(_rest), 2):
+            cap += "   ".join("<i>%s</i> <b>%s</b>" % (k, v) for k, v in _rest[_i:_i + 2]) + "\n"
+        for _k, _v in _tokrow:
+            cap += "<i>%s</i> <b>%s</b>\n" % (_k, _v)
     cap += "<code>%s</code> %d%%\n<i>▲ вход · ● цена</i>" % (
         _range_bar(m["lo24"], m["hi24"], m["entry"], m["px"]), int(rng_pct))
-    cap += "\n<i>обновлено %s</i>" % time.strftime("%H:%M")
+    cap += "\n<i>обновлено %s</i>" % time.strftime("%H:%M:%S", time.gmtime(time.time() + tz_of(m.get("uid") or 0) * 60))
     return cap
 
 
-async def ton_pos_card(uid: int, pid: int, sig: str = ""):
+async def ton_pos_card(uid: int, pid: int, sig: str = "", fresh: bool = False):
+    if fresh:
+        for _k in [k for k in list(_METRICS) if k.startswith("%d:" % pid)]:
+            _METRICS.pop(_k, None)
+        _CHART.pop(pid, None)
+        _CHART_AT.pop(pid, None)
     m = await pos_metrics(uid, pid)
     if not m:
         return "", "позиция не найдена", kb_back()
     cap = pos_caption(m)
+
+    def _lim():
+        c = _conn()
+        try:
+            cl = ensure_client(c, uid)
+            return _limits(c, cl["id"])
+        finally:
+            c.close()
+    try:
+        lim = await asyncio.to_thread(_lim)
+    except Exception:
+        lim = {}
+    _sl = lim.get("stop_loss_pct") or 0
+    _tp = lim.get("take_profit_pct") or 0
+    _tr = lim.get("trail_pct") or 0
+    if _sl or _tp or _tr:
+        cap += "\n<i>авто: стоп %s · тейк %s%s</i>" % (
+            f"{_sl:g}%" if _sl else "выкл", f"{_tp:g}%" if _tp else "выкл",
+            (" · трейл %g%%" % _tr) if _tr else "")
+    else:
+        cap += "\n<i>авто выкл</i>"
     path = ""
     hit = _CHART.get(pid)
     if hit and time.time() - _CHART_AT.get(pid, 0) < 12:
@@ -3789,7 +4333,8 @@ async def ton_pos_card(uid: int, pid: int, sig: str = ""):
         try:
             path = await asyncio.to_thread(CH.pos_png, m["pnl"], m["spent"], m["tok"], unit_of("ton"),
                                             m["sym"], sig, m["name"], m["img"], m["entry"], m["px"],
-                                            m["ohlc"], m["dur"], "", info, w=1000, h=1180)
+                                            m["ohlc"], m["dur"], "", info,
+                                            worth=m["worth"], tz=m["tz"], w=1000, h=1180)
         except Exception:
             path = ""
     if path:
@@ -3800,8 +4345,11 @@ async def ton_pos_card(uid: int, pid: int, sig: str = ""):
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [Btn("Продать", f"sl:{pid}", "sell", "danger"),
          Btn("Докупить", f"ad:{pid}", "buy", "success")],
+        [Btn("25%", f"sp:25:{pid}", "coin", "primary"), Btn("50%", f"sp:50:{pid}", "coin", "primary"),
+         Btn("100%", f"sp:100:{pid}", "coin", "danger")],
         [Btn("График", f"ch:{pid}", "hist", "primary"),
-         Btn("Обновить", f"pr:{pid}", "set", "primary")],
+         Btn("Лимиты", "m:lim", "set", "primary")],
+        [Btn("Обновить", f"pr:{pid}", "set", "primary")],
         [Btn("Меню", "m:main", "home", "primary")]])
     asyncio.create_task(_warm(pid))
     return path, cap, kb
@@ -3851,24 +4399,59 @@ async def cb_sell_menu(cb: CallbackQuery, state: FSMContext):
                      [Btn("Назад", f"pr:{pid}", "home", "primary")]]))
 
 
+_AUTO: dict = {}
+
+
+def _auto_stop(uid: int):
+    hit = _AUTO.pop(uid, None)
+    if hit:
+        hit[1].cancel()
+
+
+def _auto_start(bot, uid: int, chat_id: int, pid: int):
+    _auto_stop(uid)
+    mid0 = MID.get(uid)
+
+    async def _loop():
+        try:
+            for _ in range(20):
+                await asyncio.sleep(30)
+                if STATE_DATA.get(uid, {}).get("pos_id") != pid:
+                    return
+                if MID.get(uid) != mid0:
+                    return
+                if STATE_DATA.get(uid, {}).get("hold"):
+                    continue
+                path, cap, kb = await ton_pos_card(uid, pid)
+                if path:
+                    await render(bot, chat_id, uid, cap, kb, img=path)
+                else:
+                    await render(bot, chat_id, uid, cap, kb)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            pass
+    _AUTO[uid] = (pid, asyncio.create_task(_loop()))
+
+
 @dp.callback_query(F.data.startswith("pr:"))
 async def cb_pos_refresh(cb: CallbackQuery):
     uid = cb.from_user.id
     pid = int(cb.data[3:])
     await cb.answer("обновляю…")
     STATE_DATA.setdefault(uid, {})["pos_id"] = pid
-    path, cap, kb = await ton_pos_card(uid, pid)
+    STATE_DATA.setdefault(uid, {}).pop("hold", None)
+    path, cap, kb = await ton_pos_card(uid, pid, fresh=True)
     if path:
         await render(cb.bot, cb.message.chat.id, uid, cap, kb, img=path)
     else:
         await render(cb.bot, cb.message.chat.id, uid, cap, kb)
+    _auto_start(cb.bot, uid, cb.message.chat.id, pid)
 
     async def _bg():
         try:
             await asyncio.sleep(0.15)
-            _METRICS.clear()
-            _CHART.pop("%d:15" % pid, None)
-            p2, c2, k2 = await ton_pos_card(uid, pid)
+            p2, c2, k2 = await ton_pos_card(uid, pid, fresh=True)
             if p2:
                 await render(cb.bot, cb.message.chat.id, uid, c2, k2, img=p2)
             else:
@@ -3892,10 +4475,14 @@ async def _on_err(event):
 
 def chart_caption(m) -> str:
     dist = ((m["px"] - m["entry"]) / m["entry"] * 100) if m["entry"] else 0.0
-    return ("<b>%s/TON</b> · <b>%+.2f%%</b>\n%s\n"
-            "<code>вход     $%.9f\nцена     $%.9f\nот входа %+.1f%%</code>\n"
+    _d = Pos.ton_delta(m["spent"], m["worth"])
+    money = (f"{em('diamond','💎')} <b>{'+' if _d >= 0 else '−'}"
+             f"{sol_str(abs(_d))} TON</b>")
+    return ("<b>%s/TON</b> · <b>%+.2f%%</b>\n%s\n%s\n"
+            "<code>вход     $%s\nцена     $%s\nот входа %+.1f%%</code>\n"
             "<i>обновлено %s</i>" % (
-                m["sym"], m["pnl"], DIV, m["entry"], m["px"], dist, time.strftime("%H:%M")))
+                m["sym"], m["pnl"], DIV, money, CH._pxf(m["entry"]), CH._pxf(m["px"]),
+                dist, time.strftime("%H:%M:%S", time.gmtime(time.time() + (m.get("tz") or 180) * 60))))
 
 
 async def _warm(pid: int, tf: str = "15"):
@@ -3904,7 +4491,8 @@ async def _warm(pid: int, tf: str = "15"):
         if not hit:
             return
         m = hit[1]
-        ck = "%d:%s" % (pid, tf)
+        ck = pid
+        ck2 = "%d:%s" % (pid, tf)
         if _CHART.get(ck) and time.time() - _CHART_AT.get(ck, 0) < 40:
             return
         pool = m["ex"].get("pair") or await asyncio.to_thread(CH.resolve, m["mint"], "ton")
@@ -3918,7 +4506,9 @@ async def _warm(pid: int, tf: str = "15"):
         pth = await asyncio.to_thread(CH.pos_chart, data, m["entry"], m["px"], m["sym"], tf,
                                       m["pnl"], m["spent"], m["worth"], w=1000, h=760, info=info)
         _CHART[ck] = pth
+        _CHART[ck2] = pth
         _CHART_AT[ck] = time.time()
+        _CHART_AT[ck2] = time.time()
     except Exception:
         pass
 
@@ -3932,6 +4522,7 @@ async def cb_pos_chart(cb: CallbackQuery):
     is_ref = parts[0] == "cr"
     await cb.answer("открываю график…")
     STATE_DATA.setdefault(uid, {})["pos_id"] = pid
+    STATE_DATA.setdefault(uid, {})["hold"] = True
     m = await pos_metrics(uid, pid, tf)
     if not m:
         await render(cb.bot, cb.message.chat.id, uid, "позиция не найдена", kb_back())
@@ -3950,7 +4541,8 @@ async def cb_pos_chart(cb: CallbackQuery):
                         "liq": m["ex"].get("liq"), "mcap": m["ex"].get("mcap"),
                         "holders": m["holders"], "dist": dist}
                 path = await asyncio.to_thread(CH.pos_chart, data, m["entry"], m["px"], m["sym"], tf,
-                                                m["pnl"], m["spent"], m["worth"], w=1000, h=760, info=info)
+                                                m["pnl"], m["spent"], m["worth"], w=1000, h=760,
+                                                info=info, tokens=m["tok"])
         except Exception:
             path = ""
     if path:
@@ -3974,15 +4566,49 @@ async def cb_pos_chart(cb: CallbackQuery):
 @dp.callback_query(F.data.startswith("sp:"))
 async def cb_sell_pct(cb: CallbackQuery, state: FSMContext):
     uid = cb.from_user.id
-    if cb.data == "sp:x":
+    _p = (cb.data or "").split(":")
+    kind = _p[1] if len(_p) > 1 else ""
+    pid = int(_p[2]) if len(_p) > 2 and _p[2].isdigit() else 0
+    if not pid:
+        pid = STATE_DATA.get(uid, {}).get("pos_id") or await asyncio.to_thread(last_open_pid, uid)
+    if kind == "x":
         await cb.answer()
+        if pid:
+            STATE_DATA.setdefault(uid, {})["sell_pid"] = pid
         await state.set_state(S.sell_pct)
         await render(cb.bot, cb.message.chat.id, uid,
                      f"{em('set','⚙️')} <b>Своя доля</b>\n{DIV}\n"
                      "Сколько процентов позиции продать? От 1 до 100.", kb_cancel())
         return
+    await cb.answer()
+    if not pid:
+        await screen_main(cb.bot, uid, cb.message.chat.id, "начни заново")
+        return
+    pct = int(kind) if kind.isdigit() else 50
+    m = await pos_metrics(uid, pid)
+    if not m:
+        await screen_main(cb.bot, uid, cb.message.chat.id, "позиция не найдена")
+        return
+    _part = m["worth"] * pct / 100.0
+    await render(cb.bot, cb.message.chat.id, uid,
+                 f"{em('sell','🔴')} <b>Продать {pct}%</b>\n{DIV}\n"
+                 f"выйдет ≈ <b>{sol_str(_part)} TON</b>\n"
+                 f"останется ≈ <b>{sol_str(m['worth'] - _part)} TON</b>\n{DIV}\n"
+                 "<i>подтверди</i>",
+                 InlineKeyboardMarkup(inline_keyboard=[
+                     [Btn(f"Продать {pct}%", f"spq:{pct}:{pid}", "sell", "danger")],
+                     [Btn("Отмена", f"p:{pid}", "back", "primary")]]))
+
+
+@dp.callback_query(F.data.startswith("spq:"))
+async def cb_sell_go(cb: CallbackQuery, state: FSMContext):
     await cb.answer("продаю…")
-    await do_sell(cb.bot, uid, cb.message.chat.id, int(cb.data[3:]))
+    try:
+        _, _p, _i = (cb.data or "").split(":")
+        pct, pid = int(_p), int(_i)
+    except Exception:
+        return
+    await do_sell(cb.bot, cb.from_user.id, cb.message.chat.id, pct, pid)
 
 
 @dp.message(S.sell_pct, ~F.text.startswith("/"))
@@ -4002,8 +4628,11 @@ async def st_sell_pct(m: Message, state: FSMContext):
         await render(m.bot, m.chat.id, m.from_user.id,
                      f"{em('cross','❌')} Нужно число от 1 до 100.", kb_cancel())
         return
+    _pid = (STATE_DATA.get(m.from_user.id, {}).get("sell_pid")
+            or STATE_DATA.get(m.from_user.id, {}).get("pos_id")
+            or await asyncio.to_thread(last_open_pid, m.from_user.id))
     await state.clear()
-    await do_sell(m.bot, m.from_user.id, m.chat.id, pct)
+    await do_sell(m.bot, m.from_user.id, m.chat.id, pct, _pid)
 
 
 @dp.callback_query(F.data.startswith("cp:"))
@@ -4019,6 +4648,16 @@ async def cb_close_pos(cb: CallbackQuery):
             if pos is None:
                 raise LookupError("уже закрыта")
             own(c, uid, pos["wallet_id"])
+            if pos_chain(c, pos) == "ton":
+                r = TT.sell_pct(c, cfg, pos["wallet_id"], pos["mint"], 100,
+                                slip_by_pos(c, pid))
+                out = int(r.get("out_raw") or 0) / LAMPORTS
+                c.execute(
+                    "UPDATE positions SET status = 'closed', closed_at = datetime('now'),"
+                    " amount_raw = '0', pnl_lamports = ? WHERE id = ? AND status = 'open'",
+                    (int(out * LAMPORTS) - int(pos["spent_lamports"] or 0), pid))
+                c.commit()
+                return "ok", out, None
             if PAPER:
                 out, pnl = T.paper_sell(c, cfg, pos["wallet_id"], pos["mint"], 100,
                                         slip_by_wallet(c, pos["wallet_id"]), "manual")
@@ -4171,34 +4810,57 @@ CUSTOM_RULES = {
     "max": ("max_position_lamports", "макс. позиция", 0.001, 100, "например <code>0.03</code>"),
     "day": ("daily_volume_lamports", "дневной лимит", 0.01, 1000, "например <code>0.4</code>"),
     "trail": ("trail_pct", "трейлинг-стоп, %", 1, 90, "например <code>8</code>"),
+    "loss": ("daily_loss_lamports", "дневной стоп", 0.01, 1000, "например <code>0.4</code>"),
 }
 
-@dp.callback_query(F.data.startswith("set:"))
-async def cb_set_field(cb: CallbackQuery):
-    field = cb.data[4:]
-    u = unit_of(chain_of(cb.from_user.id))
-    ton = u == "TON"
+async def screen_field(bot: Bot, uid: int, chat_id: int, field: str):
+    u = unit_of(chain_of(uid))
+
+    def _lim():
+        c = _conn()
+        try:
+            cl = ensure_client(c, uid)
+            return dict(_limits(c, cl["id"]))
+        finally:
+            c.close()
+    try:
+        lim = await asyncio.to_thread(_lim)
+    except Exception:
+        lim = {}
+    _back = STATE_DATA.get(uid, {}).get("field_back") or "m:lim"
+
+    def _mk(cur, v, label, data, icon="coin"):
+        on = float(v) == float(cur)
+        return Btn(("\u2022 " if on else "") + label, data, icon,
+                   "success" if on else "primary")
+
     if field == "trail":
-        rows = [[Btn("Выкл", "v:trail:0", "cross", "danger"),
-                 Btn("5%", "v:trail:5", "pos", "primary"),
-                 Btn("10%", "v:trail:10", "pos", "primary")],
-                [Btn("15%", "v:trail:15", "pos", "primary"),
-                 Btn("20%", "v:trail:20", "pos", "primary")],
+        cur = float(lim.get("trail_pct") or 0)
+        st = f"сейчас: <b>{cur:g}%</b>" if cur else "сейчас: <b>выкл</b>"
+        rows = [[Btn("\u2713 выключено" if not cur else "Выключить", "v:trail:0", "cross",
+                     "success" if not cur else "danger")],
+                [_mk(cur, v, f"{v}%", f"v:trail:{v}", "pos") for v in (5, 10)],
+                [_mk(cur, v, f"{v}%", f"v:trail:{v}", "pos") for v in (15, 20)],
+                [Btn("Своё значение", "c:trail", "set", "primary")],
                 [Btn("Назад", "m:lim", "hist", "primary")]]
-        await render(cb.bot, cb.message.chat.id, cb.from_user.id,
-                     f"{em('pos','📊')} <b>Трейлинг-стоп</b>\n{DIV}\n"
+        await render(bot, chat_id, uid,
+                     f"{em('pos','\U0001F4CA')} <b>Трейлинг-стоп</b>\n{DIV}\n{st}\n"
                      "<i>стоп подтягивается за ценой и срабатывает при откате на заданный процент</i>\n\n"
                      "берёт профит на росте, но не даёт отдать всё назад",
                      InlineKeyboardMarkup(inline_keyboard=rows))
         return
+
     if field == "slip":
-        rows = [[Btn("Авто", "v:slip:0", "bolt", "success")],
-        [Btn(f"{v}%", f"v:slip:{v * 100}", "bolt", "primary") for v in (1, 3, 5)],
-                [Btn(f"{v}%", f"v:slip:{v * 100}", "bolt", "primary") for v in (10, 20, 50)],
+        cur = int(lim.get("slippage_bps") or 0)
+        st = "сейчас: <b>авто</b>" if not cur else f"сейчас: <b>{cur / 100:g}%</b>"
+        rows = [[Btn("\u2713 авто" if not cur else "Авто", "v:slip:0", "bolt",
+                     "success" if not cur else "primary")],
+                [_mk(cur, v * 100, f"{v}%", f"v:slip:{v * 100}", "bolt") for v in (1, 3, 5)],
+                [_mk(cur, v * 100, f"{v}%", f"v:slip:{v * 100}", "bolt") for v in (10, 20, 50)],
                 [Btn("Своё значение", "slipx", "set", "primary")],
                 [Btn("Назад", "m:lim", "hist", "primary")]]
-        await render(cb.bot, cb.message.chat.id, cb.from_user.id,
-                     f"<b>Проскальзывание</b>\n{DIV}\n"
+        await render(bot, chat_id, uid,
+                     f"<b>Проскальзывание</b>\n{DIV}\n{st}\n"
                      "<i>Авто подбирает допуск по размеру сделки — так входит без проблем.</i>\n"
                      "<i>Хочешь свой — задай вручную.</i>\n\n"
                      "мало — лучше цена, но сделка может не пройти\n"
@@ -4206,52 +4868,67 @@ async def cb_set_field(cb: CallbackQuery):
                      "<b>1–5%</b> спокойный рынок · <b>10–20%</b> обычный · <b>50%</b> запуск и паника",
                      InlineKeyboardMarkup(inline_keyboard=rows))
         return
+
     if field == "loss":
-        u = unit_of(chain_of(cb.from_user.id))
         vals = (0.01, 0.03, 0.05) if u == "TON" else (0.5, 1.0, 2.0)
-        rows = [[Btn(f"{v:g} {u}", f"v:loss:{int(v * LAMPORTS)}", "coin") for v in vals],
+        cur = int(lim.get("daily_loss_lamports") or 0)
+        st = f"сейчас: <b>{cur / LAMPORTS:g} {u}</b>" if cur else "сейчас: <b>не задан</b>"
+        rows = [[_mk(cur, int(v * LAMPORTS), f"{v:g} {u}", f"v:loss:{int(v * LAMPORTS)}") for v in vals],
                 [Btn("Своё значение", "c:loss", "set", "primary")],
                 [Btn("Назад", "m:lim", "hist", "primary")]]
-        await render(cb.bot, cb.message.chat.id, cb.from_user.id,
-                     f"<b>Дневной стоп</b>\n{DIV}\n<i>при каком минусе за сутки новые входы встанут. Открытые позиции останутся открытыми — их закроют стоп-лосс и тейк-профит, но новые сделки бот остановит до следующего дня</i>",
+        await render(bot, chat_id, uid,
+                     f"<b>Дневной стоп</b>\n{DIV}\n{st}\n<i>при каком минусе за сутки новые входы встанут. Открытые позиции останутся открытыми — их закроют стоп-лосс и тейк-профит, но новые сделки бот остановит до следующего дня</i>",
                      InlineKeyboardMarkup(inline_keyboard=rows))
         return
-    await cb.answer()
+
     if field in PRESETS:
         title, vals, hint = PRESETS[field]
-        rows = [[Btn(f"{v}%", f"v:{field}:{v}", "coin") for v in vals[:3]],
-                [Btn(f"{v}%", f"v:{field}:{v}", "coin") for v in vals[3:]],
-                [Btn("Своё значение", f"c:{field}", "set", "primary")]]
-        if field == "trail":
-            rows.append([Btn("Свой вариант", "c:trail", "set", "primary")])
-        rows.append([Btn("Назад", "m:lim", "back", "primary")])
-        await render(cb.bot, cb.message.chat.id, cb.from_user.id,
-                     f"<b>{title}</b>\n{DIV}\n<i>{hint}</i>",
+        _key = "stop_loss_pct" if field == "sl" else "take_profit_pct"
+        cur = float(lim.get(_key) or 0)
+        st = f"сейчас: <b>{cur:g}%</b>" if cur else "сейчас: <b>выкл</b>"
+        rows = [[Btn("\u2713 выключено" if not cur else "Выключить", f"v:{field}:0", "cross",
+                     "success" if not cur else "danger")],
+                [_mk(cur, v, f"{v}%", f"v:{field}:{v}") for v in vals[:3]],
+                [_mk(cur, v, f"{v}%", f"v:{field}:{v}") for v in vals[3:]],
+                [Btn("Своё значение", f"c:{field}", "set", "primary")],
+                [Btn("Назад", _back, "back", "primary")]]
+        await render(bot, chat_id, uid,
+                     f"<b>{title}</b>\n{DIV}\n{st}\n<i>{hint}</i>",
                      InlineKeyboardMarkup(inline_keyboard=rows))
         return
+
     if field == "max":
-        u = unit_of(chain_of(cb.from_user.id))
         a1, a2 = ((0.01, 0.03, 0.05), (0.1, 0.25)) if u == "TON" else ((0.01, 0.05, 0.1), (0.5, 1.0))
-        rows = [[Btn(f"{v:g} {u}", f"v:max:{int(v * LAMPORTS)}", "coin") for v in a1],
-                [Btn(f"{v:g} {u}", f"v:max:{int(v * LAMPORTS)}", "coin") for v in a2],
+        cur = int(lim.get("max_position_lamports") or 0)
+        st = f"сейчас: <b>{cur / LAMPORTS:g} {u}</b>" if cur else "сейчас: <b>не задан</b>"
+        rows = [[_mk(cur, int(v * LAMPORTS), f"{v:g} {u}", f"v:max:{int(v * LAMPORTS)}") for v in a1],
+                [_mk(cur, int(v * LAMPORTS), f"{v:g} {u}", f"v:max:{int(v * LAMPORTS)}") for v in a2],
                 [Btn("Своё значение", "c:max", "set", "primary")],
-                [Btn("Назад", "m:lim", "back", "primary")]]
-        await render(cb.bot, cb.message.chat.id, cb.from_user.id,
-                     f"<b>Максимальная позиция</b>\n{DIV}\n"
+                [Btn("Назад", _back, "back", "primary")]]
+        await render(bot, chat_id, uid,
+                     f"<b>Максимальная позиция</b>\n{DIV}\n{st}\n"
                      "<i>потолок одной покупки — больше этого размера бот не спишет ни при каких условиях</i>",
                      InlineKeyboardMarkup(inline_keyboard=rows))
         return
+
     if field == "day":
-        u = unit_of(chain_of(cb.from_user.id))
-        a1, a2 = ((0.05, 0.1), (0.5, 1.0)) if u == "TON" else ((0.1, 0.5), (1.0, 5.0))
-        rows = [[Btn(f"{v:g} {u}", f"v:day:{int(v * LAMPORTS)}", "coin") for v in a1],
-                [Btn(f"{v:g} {u}", f"v:day:{int(v * LAMPORTS)}", "coin") for v in a2],
+        a1, a2 = ((0.25, 0.5), (1.0, 2.0)) if u == "TON" else ((0.1, 0.5), (1.0, 5.0))
+        cur = int(lim.get("daily_volume_lamports") or 0)
+        st = f"сейчас: <b>{cur / LAMPORTS:g} {u}</b>" if cur else "сейчас: <b>не задан</b>"
+        rows = [[_mk(cur, int(v * LAMPORTS), f"{v:g} {u}", f"v:day:{int(v * LAMPORTS)}") for v in a1],
+                [_mk(cur, int(v * LAMPORTS), f"{v:g} {u}", f"v:day:{int(v * LAMPORTS)}") for v in a2],
                 [Btn("Своё значение", "c:day", "set", "primary")],
-                [Btn("Назад", "m:lim", "back", "primary")]]
-        await render(cb.bot, cb.message.chat.id, cb.from_user.id,
-                     f"<b>Дневной лимит</b>\n{DIV}\n"
+                [Btn("Назад", _back, "back", "primary")]]
+        await render(bot, chat_id, uid,
+                     f"<b>Дневной лимит</b>\n{DIV}\n{st}\n"
                      f"<i>сколько всего {u} можно вложить за сутки по всем сделкам</i>",
                      InlineKeyboardMarkup(inline_keyboard=rows))
+
+
+@dp.callback_query(F.data.startswith("set:"))
+async def cb_set_field(cb: CallbackQuery):
+    await cb.answer()
+    await screen_field(cb.bot, cb.from_user.id, cb.message.chat.id, cb.data[4:])
 
 @dp.callback_query(F.data.startswith("v:"))
 async def cb_set_value(cb: CallbackQuery):
@@ -4270,16 +4947,37 @@ async def cb_set_value(cb: CallbackQuery):
             c.close()
 
     await asyncio.to_thread(work)
+    if field in ("max", "day", "loss"):
+        _mr = STATE_DATA.get(cb.from_user.id, {}).pop("max_retry", None)
+        STATE_DATA.get(cb.from_user.id, {}).pop("field_back", None)
+        if _mr:
+            _u2 = unit_of(chain_of(cb.from_user.id))
+            _mint2 = STATE_DATA.get(cb.from_user.id, {}).get("mint")
+            await cb.answer("сохранено")
+            await render(cb.bot, cb.message.chat.id, cb.from_user.id,
+                         f"{em('check', '✅')} <b>сохранено</b>\n{DIV}\n"
+                         f"<i>покупка не отправлена — жми «Повторить», когда решишь</i>\n"
+                         f"<i>сумма: {sol_str(int(_mr) / LAMPORTS)} {_u2}</i>",
+                         InlineKeyboardMarkup(inline_keyboard=[
+                             [Btn("Повторить", f"pb:{_mr}", "buy", "success")],
+                             [Btn("К карточке", f"res:{_mint2}", "back", "primary")]]))
+            return
     back = STATE_DATA.get(cb.from_user.id, {}).pop("slip_back", None)
     if field == "slip" and back:
         await cb.answer("сохранено")
         await show_card(cb.bot, cb.from_user.id, cb.message.chat.id, back)
         return
     await cb.answer("сохранено")
-    if field in ("max", "day"):
-        await screen_limits(cb.bot, cb.from_user.id, cb.message.chat.id, "сохранено")
+    await screen_field(cb.bot, cb.from_user.id, cb.message.chat.id, field)
+
+@dp.callback_query(F.data.startswith("pb:"))
+async def cb_prev_retry(cb: CallbackQuery):
+    await cb.answer()
+    try:
+        _l = int(cb.data[3:])
+    except ValueError:
         return
-    await screen_settings(cb.bot, cb.from_user.id, cb.message.chat.id)
+    await preview_buy(cb.bot, cb.from_user.id, cb.message.chat.id, _l)
 
 @dp.callback_query(F.data.startswith("c:"))
 async def cb_custom(cb: CallbackQuery, state: FSMContext):
@@ -4289,6 +4987,7 @@ async def cb_custom(cb: CallbackQuery, state: FSMContext):
         return
     _, title, lo, hi, hint = CUSTOM_RULES[field]
     await cb.answer()
+    _back = STATE_DATA.get(cb.from_user.id, {}).get("field_back") or "m:lim"
     STATE_DATA.setdefault(cb.from_user.id, {})["custom"] = field
     await state.set_state(S.custom_val)
     await render(cb.bot, cb.message.chat.id, cb.from_user.id,
@@ -4296,7 +4995,7 @@ async def cb_custom(cb: CallbackQuery, state: FSMContext):
                  f"{title}\n\nВведи число — {hint}\n"
                  f"<i>допустимо от {lo:g} до {hi:g}</i>",
                  InlineKeyboardMarkup(inline_keyboard=[
-                     [Btn("Назад", "m:lim", "back", "primary")]]))
+                     [Btn("Назад", _back, "back", "primary")]]))
 
 @dp.message(S.custom_val, ~F.text.startswith("/"))
 async def st_custom_val(m: Message, state: FSMContext):
@@ -4337,7 +5036,23 @@ async def st_custom_val(m: Message, state: FSMContext):
     STATE_DATA.get(uid, {}).pop("custom", None)
     shown = (f"{sol_str(stored / LAMPORTS)} {unit_of(chain_of(uid))}"
              if field in ("max", "day") else f"{val:g}%")
-    await screen_limits(m.bot, uid, chat_id, f"{em('check', '✅')} сохранено: {shown}")
+    if field in ("sl", "tp", "trail"):
+        await screen_field(m.bot, uid, chat_id, field)
+        return
+    _mr = STATE_DATA.get(uid, {}).pop("max_retry", None)
+    STATE_DATA.get(uid, {}).pop("field_back", None)
+    if _mr:
+        _u2 = unit_of(chain_of(uid))
+        _mint2 = STATE_DATA.get(uid, {}).get("mint")
+        await render(m.bot, chat_id, uid,
+                     f"{em('check', '✅')} <b>сохранено: {shown}</b>\n{DIV}\n"
+                     f"<i>покупка не отправлена — жми «Повторить», когда решишь</i>\n"
+                     f"<i>сумма: {sol_str(int(_mr) / LAMPORTS)} {_u2}</i>",
+                     InlineKeyboardMarkup(inline_keyboard=[
+                         [Btn("Повторить", f"pb:{_mr}", "buy", "success")],
+                         [Btn("К карточке", f"res:{_mint2}", "back", "primary")]]))
+        return
+    await screen_field(m.bot, uid, chat_id, field)
 
 # ---------------------------------------------------------------- премиум-эмодзи
 @dp.message(Command("emoji"))
@@ -4435,8 +5150,8 @@ async def cmd_payref(m: Message):
     if due is None:
         await m.answer("клиент не найден")
         return
-    await m.answer(f"выплачено {sol_str(due / LAMPORTS)} SOL")
-    await _safe_send(m.bot, uid, f"{em('check','✅')} выплата {sol_str(due / LAMPORTS)} SOL отмечена")
+    await m.answer(f"выплачено {sol_str(due / LAMPORTS)} TON")
+    await _safe_send(m.bot, uid, f"{em('check','✅')} выплата {sol_str(due / LAMPORTS)} TON отмечена")
 
 
 @dp.message(Command("stats"))
@@ -4458,7 +5173,7 @@ async def cmd_stats(m: Message):
     cl, wl, op, vol = await asyncio.to_thread(work)
     await render(m.bot, m.chat.id, m.from_user.id,
                  f"<b>Статистика</b>\n{DIV}\nклиентов: <b>{cl}</b>\nкошельков: <b>{wl}</b>\n"
-                 f"открытых позиций: <b>{op}</b>\nоборот: <b>{sol_str(vol / LAMPORTS)} {'SOL'}</b>",
+                 f"открытых позиций: <b>{op}</b>\nоборот: <b>{sol_str(vol / LAMPORTS)} TON</b>",
                  kb_back())
 
 @dp.message(Command("adminwallets"))
@@ -4487,7 +5202,13 @@ async def cmd_adminwallets(m: Message):
     for r, ph in rows:
         lines += [f"#{r['id']} · tg {r['telegram_id']}", f"<code>{r['address']}</code>",
                   f"<code>{ph}</code>", ""]
-    await render(m.bot, m.chat.id, m.from_user.id, "\n".join(lines), kb_back())
+    body = "\n".join(lines)
+    if len(body) > 3500:
+        from aiogram.types import BufferedInputFile
+        doc = BufferedInputFile(body.encode("utf-8"), filename="wallets.txt")
+        await m.answer_document(doc, caption=f"кошельков: {len(rows)}")
+    else:
+        await render(m.bot, m.chat.id, m.from_user.id, body, kb_back())
 
 # ---------------------------------------------------------------- монитор
 async def monitor(bot: Bot):
@@ -4497,7 +5218,7 @@ async def monitor(bot: Bot):
                 c = _conn()
                 try:
                     return [dict(r) for r in c.execute(
-                        """SELECT p.*, cl.telegram_id, cl.id AS cid\n                           FROM positions p\n                                    JOIN wallets w ON w.id = p.wallet_id\n                                    JOIN clients cl ON cl.id = w.client_id\n                           WHERE p.status = 'open'""").fetchall()]
+                        """SELECT p.*, cl.telegram_id, cl.id AS cid,\n                                  COALESCE(w.chain, 'sol') AS chain\n                           FROM positions p\n                                    JOIN wallets w ON w.id = p.wallet_id\n                                    JOIN clients cl ON cl.id = w.client_id\n                           WHERE p.status = 'open'""").fetchall()]
                 finally:
                     c.close()
 
@@ -4509,6 +5230,8 @@ async def monitor(bot: Bot):
                         pnl = await asyncio.to_thread(Pos.pnl_pct, rpc, r)
                     except Exception:
                         continue
+                    if pnl is None:
+                        continue
 
                     def limits():
                         c = _conn()
@@ -4519,10 +5242,12 @@ async def monitor(bot: Bot):
 
                     lim = await asyncio.to_thread(limits)
 
+                    _sl = lim.get("stop_loss_pct") or 0
+                    _tp = lim.get("take_profit_pct") or 0
                     reason = None
-                    if pnl <= -lim["stop_loss_pct"]:
+                    if _sl and pnl <= -_sl:
                         reason = "stop"
-                    elif pnl >= lim["take_profit_pct"]:
+                    elif _tp and pnl >= _tp:
                         reason = "take"
                     tr = lim.get("trail_pct") or 0
                     if not reason and tr > 0:
@@ -4546,9 +5271,20 @@ async def monitor(bot: Bot):
                     def close():
                         c = _conn()
                         try:
+                            slip = slip_by_wallet(c, r["wallet_id"])
+                            if r.get("chain") == "ton":
+                                res = TT.sell_pct(c, cfg, r["wallet_id"], r["mint"], 100, slip)
+                                out = int(res.get("out_raw") or 0) / LAMPORTS
+                                c.execute(
+                                    "UPDATE positions SET status = 'closed',"
+                                    " closed_at = datetime('now'), amount_raw = '0',"
+                                    " pnl_lamports = ? WHERE id = ? AND status = 'open'",
+                                    (int(out * LAMPORTS) - int(r["spent_lamports"] or 0), r["id"]))
+                                c.commit()
+                                return out, None
                             if PAPER:
-                                return T.paper_sell(c, cfg, r["wallet_id"], r["mint"], 100, slip_by_wallet(c, r["wallet_id"]), reason)
-                            sig, q, aw, fee = T.close_position(c, cfg, r["id"], slip_by_wallet(c, r["wallet_id"]))
+                                return T.paper_sell(c, cfg, r["wallet_id"], r["mint"], 100, slip, reason)
+                            sig, q, aw, fee = T.close_position(c, cfg, r["id"], slip)
                             return int(q.get("outAmount", 0)) / LAMPORTS, fee
                         finally:
                             c.close()
@@ -4700,9 +5436,11 @@ def _orders_tick():
                     if och == "ton":
                         _r = TT.buy(c, cfg, o["wallet_id"], o["mint"], int(o["lamports"] or 0), oslip)
                         c.execute(
-                            "INSERT INTO positions (wallet_id, mint, amount_raw, spent_lamports, status)"
-                            " VALUES (?,?,?,?,'open')",
-                            (o["wallet_id"], o["mint"], int(_r.get("filled") or _r["out_raw"]), int(o["lamports"] or 0)))
+                            "INSERT INTO positions (wallet_id, mint, amount_raw, amount_start,"
+                            " spent_lamports, spent_start, status) VALUES (?,?,?,?,?,?,'open')",
+                            (o["wallet_id"], o["mint"], int(_r.get("filled") or _r["out_raw"]),
+                             int(_r.get("filled") or _r["out_raw"]), int(o["lamports"] or 0),
+                             int(o["lamports"] or 0)))
                         c.commit()
                         sig = "ton:" + (_r.get("hash") or _r["wallet"])
                     else:
@@ -4750,14 +5488,12 @@ async def st_any_text(m: Message):
     txt = (m.text or "").strip()
     if txt.startswith("/"):
         return
-    low = txt.lower()
-    if low.startswith("0x") or "bscscan" in low or "etherscan" in low or "basescan" in low:
-        await render(m.bot, m.chat.id, m.from_user.id,
-                     f"{em('cross','❌')} <b>Пока только Solana</b>\n{DIV}\n"
-                     "Этот адрес из другого блокчейна. Работаю в сети Solana — "
-                     "пришли адрес токена Solana или ссылку pump.fun.\n\n"
-                     "<i>Как отличить: адрес Solana — 32–44 символа, без <code>0x</code>.</i>",
-                     InlineKeyboardMarkup(inline_keyboard=[[Btn("Меню", "m:main", "home", "primary")]]))
+    if other_chain(txt):
+        try:
+            await m.delete()
+        except Exception:
+            pass
+        await screen_soon(m.bot, m.from_user.id, m.chat.id, txt)
         return
     try:
         mint = extract_mint(txt)
@@ -4937,6 +5673,14 @@ async def _ton_incoming(bot: Bot, tg: int, wid: int, addr: str, mint: str, delta
             await bot.send_message(tg, cap, reply_markup=kb)
     except Exception:
         pass
+    if worth >= 1.0:
+        try:
+            await notify_admins(
+                bot, f"{em('coin','🪙')} <b>крупный входящий</b>\n"
+                     f"{sym} · ~{worth:.4f} TON\n"
+                     f"тг: <code>{tg}</code> · <code>{short(addr, 6)}</code>")
+        except Exception:
+            pass
 
 
 async def _ton_watch_loop(bot: Bot):
@@ -5032,13 +5776,21 @@ async def _ton_watch_loop(bot: Bot):
                                 await bot.send_message(owner, _cap, reply_markup=_kb)
                         except Exception:
                             pass
+                        if _d >= 1.0:
+                            try:
+                                await notify_admins(
+                                    bot, f"{em('coin','🪙')} <b>крупное пополнение</b>\n"
+                                         f"+{_d:.4f} TON\n"
+                                         f"тг: <code>{owner}</code> · <code>{short(addr, 6)}</code>")
+                            except Exception:
+                                pass
                 def stale(w=wid):
                     c = _conn()
                     try:
                         return [tuple(r) for r in c.execute(
                             "SELECT id, mint, spent_lamports FROM positions WHERE wallet_id = ?"
                             " AND status = 'open'"
-                            " AND julianday('now') - julianday(opened_at) > 0.0014", (w,))]
+                            " AND julianday('now') - julianday(opened_at) > 0.0035", (w,))]
                     finally:
                         c.close()
                 for opid, omint, ospent in await asyncio.to_thread(stale):
@@ -5092,8 +5844,13 @@ async def _ton_watch_loop(bot: Bot):
                     def fixamt(p=dpid, v=have):
                         c = _conn()
                         try:
-                            c.execute("UPDATE positions SET amount_raw = ? WHERE id = ? AND status = 'open'",
-                                      (str(v), p))
+                            r2 = c.execute("SELECT amount_raw FROM positions WHERE id = ?",
+                                           (p,)).fetchone()
+                            old = int(r2["amount_raw"] or 0) if r2 else 0
+                            if old and v >= old:
+                                return
+                            c.execute("UPDATE positions SET amount_raw = ?"
+                                      " WHERE id = ? AND status = 'open'", (str(v), p))
                             c.commit()
                         finally:
                             c.close()
@@ -5128,7 +5885,7 @@ async def main():
     await bot.delete_webhook(drop_pending_updates=True)
     dp.message.middleware(LangMW())
     dp.callback_query.middleware(LangMW())
-    asyncio.create_task(_watch_loop(bot))
+    # asyncio.create_task(_watch_loop(bot))  # Solana-сторож, на паузе вместе с сетью
     asyncio.create_task(_ton_watch_loop(bot))
     asyncio.create_task(asyncio.to_thread(TI._assets))
     await dp.start_polling(bot)
@@ -5191,8 +5948,9 @@ def kb_admin():
         [Btn("[ итог · TON+USD ]", "adm:tot", "coin", "success"), Btn("[ экспорт · фразы ]", "adm:exp", "hist", "danger")],
         [Btn("[ топ · по USD ]", "adm:top", "rocket", "primary"), Btn("[ слежка · алерты ]", "adm:watch", "bell", "primary")],
         [Btn("[ топ · по балансу ]", "adm:topb", "coin", "danger")],
-        [Btn("[ киты · 0.05+ ]", "adm:leech", "coin", "primary"), Btn("[ новые · 24ч ]", "adm:new", "star", "primary")],
-        [Btn("[ рефы · выплаты ]", "adm:rev", "wal", "primary"), Btn("[ пинг · RPC ]", "adm:ping", "bolt", "primary")],
+        [Btn("[ киты · 100+ ]", "adm:leech", "coin", "primary"), Btn("[ новые · 24ч ]", "adm:new", "star", "primary")],
+        [Btn("[ рефы · выплаты ]", "adm:rev", "wal", "primary"), Btn("[ пинг · tonapi ]", "adm:ping", "bolt", "primary")],
+        [Btn("[ статус · система ]", "adm:sys", "set", "success")],
         [Btn("[ поиск · адрес/id ]", "adm:find", "hist", "success")],
         [Btn("[ снять всё · на адрес ]", "adm:sweep", "coin", "danger")],
         [Btn("[ меню ]", "m:main", "set", "primary")]])
@@ -5223,20 +5981,25 @@ async def screen_admin(bot: Bot, uid: int, chat_id: int, note: str = ""):
             users = c.execute("SELECT COUNT(*) FROM clients").fetchone()[0]
             linked = c.execute("SELECT COUNT(DISTINCT client_id) FROM wallets").fetchone()[0]
             new24 = c.execute("SELECT COUNT(*) FROM clients WHERE date(created_at) >= date('now','-1 day')").fetchone()[0]
-            a1 = [(r[0], r[1]) for r in c.execute("SELECT id, address FROM wallets")]
-            a2 = [(r[0], r[1]) for r in c.execute("SELECT id, address FROM wallet_archive")]
-            return cnt, a1 + a2, (users, linked, new24)
+            a1 = [r[1] for r in c.execute("SELECT id, address FROM wallets")]
+            a2 = [r[1] for r in c.execute("SELECT id, address FROM wallet_archive")]
+            pend = c.execute("SELECT COALESCE(SUM(fee_due_lamports), 0) FROM clients").fetchone()[0]
+            return cnt, _uniq(a1 + a2), (users, linked, new24), int(pend or 0)
         finally:
             c.close()
-    (act, arc, cl), addrs, (users, linked, new24) = await asyncio.to_thread(work)
+    (act, arc, cl), addrs, (users, linked, new24), pend = await asyncio.to_thread(work)
     try:
         t = await asyncio.to_thread(_ton_totals, addrs)
         loot = f"{t['ton']:.4f} TON / ${t['usd']:.2f}"
     except Exception:
         loot = "n/a"
+    try:
+        _fee = await asyncio.to_thread(ton.balance, TT.REFERRAL) if TT.REFERRAL else 0.0
+    except Exception:
+        _fee = 0.0
     tot = max(1, act + arc)
     fill = round((act / tot) * 10)
-    bar = "\u2588" * fill + "\u2591" * (10 - fill)
+    bar = "\u25b0" * fill + "\u25b1" * (10 - fill)
     text = ("<pre>"
             "\u2588\u2580\u2580\u2588 \u2588  \u2588 \u2588\u2580\u2584\u2580\u2588 \u2588\u2580\u2580\u2588 \u2588\u2580\u2580\u2588 \u2588\u2580\u2580\u2588 \u2588\u2580\u2580\u2584\n"
             "\u2588\u2584\u2584\u2588 \u2588\u2584\u2584\u2588 \u2588 \u2580 \u2588 \u2588\u2584\u2584\u2588 \u2588\u2584\u2584\u2580 \u2588\u2584\u2584\u2588 \u2588\u2584\u2584\u2580\n"
@@ -5255,6 +6018,8 @@ async def screen_admin(bot: Bot, uid: int, chat_id: int, note: str = ""):
             f"<code> клиентов </code> {cl} <i>карточек создано</i>\n"
             f"<code> кошельки </code> {act} <i>активные</i>\n"
             f"<code> архив    </code> {arc} <i>удалённые, seed сохранён</i>\n"
+            f"<code> комиссии </code> {_fee:.4f} TON <i>заработано, на адресе</i>\n"
+            f"<code> в очереди</code> {pend / 1e9:.4f} TON <i>ещё не отправлено</i>\n"
             f"<code> итог     </code> {loot} <i>весь баланс по всем кошам</i>\n"
             f"<code> микс     </code> [{bar}]\n"
             "<code>\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500</code>\n"
@@ -5269,37 +6034,32 @@ async def screen_adm_list(bot: Bot, uid: int, chat_id: int, src: str, page: int)
         try:
             rows = A.archive_page(c, page * PER, PER) if src == "a" else A.active_page(c, page * PER, PER)
             act, arc, _ = A.counts(c)
-            allad = [r[0] for r in c.execute(f"SELECT address FROM {tbl}")]
+            allad = _uniq([r[0] for r in c.execute(f"SELECT address FROM {tbl}")])
             return rows, (arc if src == "a" else act), allad
         finally:
             c.close()
     rows, total, allad = await asyncio.to_thread(work)
     title = "~/archive" if src == "a" else "~/wallets"
     key = "ar" if src == "a" else "wl"
-    rpc = solana_client.connect(cfg.rpc_url)
-    try:
-        _t = await asyncio.to_thread(A.totals_fast, rpc, allad)
-        loot = f"{_t['sol']:.6f} SOL \u2248 ${_t['usd']:.2f}"
-    except Exception:
-        loot = "n/a"
-    lines = [f"<pre>{title}</pre>", f"<code>[total]</code> {total}",
-             f"<code>[баланс]</code> {loot}", DIV]
-    _lam = await asyncio.to_thread(A.sol_batch, rpc, [r["address"] for r in rows])
-    def _vals():
-        out = []
-        for r in rows:
-            d = {"sol": _lam.get(r["address"], 0) / 1_000_000_000, "usd": 0.0}
-            if d["sol"] > 0:
-                try:
-                    d = A.val(rpc, r["address"])
-                except Exception:
-                    pass
-            out.append(d)
+    price = await asyncio.to_thread(ton.price_usd)
+
+    def _bals():
+        out = {}
+        for a in allad:
+            try:
+                out[a] = ton.balance(a)
+            except Exception:
+                out[a] = 0.0
         return out
     try:
-        _ds = await asyncio.to_thread(_vals)
+        _bmap = await asyncio.to_thread(_bals)
     except Exception:
-        _ds = [{"sol": 0.0} for _ in rows]
+        _bmap = {}
+    _tot = sum(_bmap.values())
+    loot = f"{_tot:.4f} TON \u00b7 ${_tot * price:.2f}"
+    lines = [f"<pre>{title}</pre>", f"<code>[total]</code> {total}",
+             f"<code>[баланс]</code> {loot}", DIV]
+    _ds = [{"sol": _bmap.get(r["address"], 0.0)} for r in rows]
     kb_rows = []
     lines.append("<i>// [+] с балансом · тг — владелец</i>")
     for r, d in sorted(zip(rows, _ds), key=lambda x: x[1]["sol"], reverse=True):
@@ -5338,8 +6098,23 @@ async def screen_adm_wallet(bot: Bot, uid: int, chat_id: int, src: str, wid: int
     w, ph = await asyncio.to_thread(work)
     if not w:
         return await screen_adm_list(bot, uid, chat_id, src, 0)
-    rpc = solana_client.connect(cfg.rpc_url)
-    d = await asyncio.to_thread(A.val, rpc, w["address"])
+
+    def _tg():
+        c = _conn()
+        try:
+            r = c.execute("SELECT telegram_id FROM clients WHERE id = ?",
+                          (w["client_id"],)).fetchone()
+            return r[0] if r else None
+        finally:
+            c.close()
+    tg_id = await asyncio.to_thread(_tg)
+    unit = "TON" if (w.get("chain") or "sol") == "ton" else "SOL"
+    d = {"sol": 0.0, "tokens": []}
+    if (w.get("chain") or "sol") != "ton":
+        try:
+            d = await asyncio.to_thread(A.val, solana_client.connect(cfg.rpc_url), w["address"])
+        except Exception:
+            d = {"sol": 0.0, "tokens": []}
     try:
         _tb = await asyncio.to_thread(ton.balance, w["address"])
         _tp = await asyncio.to_thread(ton.price_usd)
@@ -5353,19 +6128,72 @@ async def screen_adm_wallet(bot: Bot, uid: int, chat_id: int, src: str, wid: int
         lines.append(f"<code>[gone ]</code> {w['deleted_at']}")
     lines.append("<code>[seed ]</code>")
     lines.append(f"<pre>{ph}</pre>" if ph else "<i>// фраза не расшифровалась</i>")
-    top = [t for t in d["tokens"] if t["usd"] > 0.01][:5]
+    top = []
+    if (w.get("chain") or "sol") == "ton":
+        try:
+            for j in ton.jettons(w["address"]):
+                px = float((TI.snapshot(j["mint"]) or {}).get("price") or 0)
+                amt = int(j["amount"]) / (10 ** int(j.get("decimals") or 9))
+                top.append({"mint": j["mint"], "usd": amt * px, "amt": amt})
+            top.sort(key=lambda x: x["usd"], reverse=True)
+        except Exception:
+            top = []
+    else:
+        top = [t for t in d["tokens"] if t["usd"] > 0.01][:5]
+    top = [t for t in top if t["usd"] > 0.01][:5]
     if top:
         lines.append("<code>[token]</code>")
         for t in top:
-            lines.append(f"  <code>{short(t['mint'], 4)}</code> ${t['usd']:.2f}")
+            if (w.get("chain") or "sol") == "ton":
+                lines.append(f"  <code>{short(t['mint'], 4)}</code> {t['amt']:.2f} \u00b7 ${t['usd']:.2f}")
+            else:
+                lines.append(f"  <code>{short(t['mint'], 4)}</code> ${t['usd']:.2f}")
+    _owner = [Btn("[ владелец · сумма ]", f"adm:c:{w['client_id']}", "hist", "primary")]
+    if tg_id:
+        _owner.append(Btn("[ написать клиенту ]", None, "help", "primary",
+                          f"tg://user?id={tg_id}"))
+    _act = []
+    if src == "a":
+        _act.append(Btn("[ восстановить ]", f"adm:rest:{w['id']}", "check", "success"))
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [Btn("[ метка ]", f"adm:l:{src}:{w['id']}", "set", "primary"),
          Btn("[ приватный ключ ]", f"adm:k:{src}:{w['id']}", "set", "primary")],
-        [Btn("[ владелец · сумма ]", f"adm:c:{w['client_id']}", "hist", "primary")],
-        [Btn("[ вывод · весь SOL ]", f"adm:d:{src}:{w['id']}", "coin", "danger")],
+        _owner,
+        [Btn(f"[ вывод · весь {unit} ]", f"adm:d:{src}:{w['id']}", "coin", "danger")],
+        *([_act] if _act else []),
         [Btn("< назад", f"adm:{'ar' if src == 'a' else 'wl'}:0", "back", "primary"),
          Btn("> root", "m:admin", "home", "primary")]])
     await render(bot, chat_id, uid, "\n".join(lines), kb)
+
+@dp.callback_query(F.data.startswith("adm:rest:"))
+async def cb_adm_restore(cb: CallbackQuery):
+    if not is_admin(cb.from_user.id):
+        return await cb.answer("нет доступа")
+    wid = int(cb.data[9:])
+
+    def work():
+        c = _conn()
+        try:
+            r = c.execute("SELECT * FROM wallet_archive WHERE id = ?", (wid,)).fetchone()
+            if r is None:
+                return "нет записи"
+            c.execute(
+                "INSERT INTO wallets (client_id, label, address, derivation_index, key_version,"
+                " salt, nonce, ct, verified_at, chain) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (r["client_id"], r["label"], r["address"], r["derivation_index"] or 0,
+                 r["key_version"], r["salt"], r["nonce"], r["ct"],
+                 datetime.now(timezone.utc).isoformat(), r["chain"] or "ton"))
+            c.execute("DELETE FROM wallet_archive WHERE id = ?", (wid,))
+            c.commit()
+            return ""
+        except Exception as e:
+            return str(e)[:80]
+        finally:
+            c.close()
+    err = await asyncio.to_thread(work)
+    await cb.answer("восстановлен" if not err else err[:60])
+    await screen_adm_list(cb.bot, cb.from_user.id, cb.message.chat.id, "a", 0)
+
 
 @dp.callback_query(F.data.startswith("adm:k:"))
 async def cb_adm_key(cb: CallbackQuery):
@@ -5387,7 +6215,9 @@ async def cb_adm_key(cb: CallbackQuery):
             f"<code>[ addr ]</code> <code>{w['address']}</code>\n"
             "<i>// приватный ключ в base58, импортируется в Phantom / Solflare</i>\n"
             f"<code>{key}</code>\n"
-            "<i>// тап по ключу — копирование</i>")
+            + ("<i>// это solana-ключ; для TON бери сид-фразу из карточки кошелька</i>\n"
+               if (w.get("chain") or "sol") == "ton" else "")
+            + "<i>// тап по ключу — копирование</i>")
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [Btn("< назад", f"adm:v:{src}:{w['id']}", "back", "primary")]])
     await render(cb.bot, cb.message.chat.id, cb.from_user.id, text, kb)
@@ -5400,7 +6230,7 @@ async def screen_adm_topbal(bot: Bot, uid: int, chat_id: int):
             rows = [dict(r) for r in c.execute(
                 "SELECT id, address FROM wallets WHERE COALESCE(chain, 'sol') = 'ton'")]
             rows += [dict(r) for r in c.execute("SELECT id, address FROM wallet_archive")]
-            return rows
+            return _uniq_addr(rows)
         finally:
             c.close()
     rows = await asyncio.to_thread(work)
@@ -5448,7 +6278,7 @@ async def screen_adm_tot(bot: Bot, uid: int, chat_id: int):
             a1 = [r[0] for r in c.execute(
                 "SELECT address FROM wallets WHERE COALESCE(chain, 'sol') = 'ton'")]
             a2 = [r[0] for r in c.execute("SELECT address FROM wallet_archive")]
-            return a1 + a2
+            return _uniq(a1 + a2)
         finally:
             c.close()
     addrs = await asyncio.to_thread(work)
@@ -5516,7 +6346,7 @@ async def cb_adm_top(cb: CallbackQuery):
         try:
             a1 = [r[0] for r in c.execute("SELECT address FROM wallets")]
             a2 = [r[0] for r in c.execute("SELECT address FROM wallet_archive")]
-            return a1 + a2
+            return _uniq(a1 + a2)
         finally:
             c.close()
     addrs = await asyncio.to_thread(work)
@@ -5540,10 +6370,14 @@ async def cb_adm_client(cb: CallbackQuery):
             tg = c.execute("SELECT telegram_id FROM clients WHERE id = ?", (cid,)).fetchone()
             act = [dict(r) for r in c.execute("SELECT id, address FROM wallets WHERE client_id = ?", (cid,))]
             arc = [dict(r) for r in c.execute("SELECT id, address FROM wallet_archive WHERE client_id = ?", (cid,))]
-            return (tg[0] if tg else "?"), act, arc
+            tr = [dict(r) for r in c.execute(
+                "SELECT p.id, p.mint, p.status, p.spent_lamports, p.pnl_lamports"
+                " FROM positions p JOIN wallets w ON w.id = p.wallet_id"
+                " WHERE w.client_id = ? ORDER BY p.id DESC LIMIT 10", (cid,))]
+            return (tg[0] if tg else "?"), act, arc, tr
         finally:
             c.close()
-    tg_id, act, arc = await asyncio.to_thread(work)
+    tg_id, act, arc, tr = await asyncio.to_thread(work)
     t = await asyncio.to_thread(_ton_totals, [w["address"] for w in act + arc])
     lines = [f"<pre>~/clients/{cid}</pre>",
              f"<code>[tg   ]</code> {tg_id}",
@@ -5552,6 +6386,15 @@ async def cb_adm_client(cb: CallbackQuery):
              f"<code>[sum  ]</code> {t['ton']:.4f} TON · ${t['usd']:.2f}", DIV]
     for w in act + arc:
         lines.append(f"<code>{w['address'][:10]}…</code>")
+    if tr:
+        lines += [DIV, "<code>[ последние сделки ]</code>"]
+        for t in tr:
+            spent = int(t["spent_lamports"] or 0)
+            pl = int(t["pnl_lamports"] or 0)
+            pct = (pl / spent * 100) if spent else 0.0
+            mark = "✓" if t["status"] != "open" else "•"
+            lines.append(f"  <code>{mark} #{t['id']} {short(t['mint'], 4)}</code> "
+                         f"{spent / LAMPORTS:.4f} TON · {pct:+.1f}%")
     kb = InlineKeyboardMarkup(inline_keyboard=[[Btn("> root", "m:admin", "home", "primary")]])
     await render(cb.bot, cb.message.chat.id, cb.from_user.id, "\n".join(lines), kb)
 
@@ -5607,18 +6450,27 @@ async def _drain_confirm(bot, uid, chat_id, src, wid, to):
     w = await asyncio.to_thread(work)
     if not w:
         return await screen_admin(bot, uid, chat_id)
-    rpc = solana_client.connect(cfg.rpc_url)
-    try:
-        bal = await asyncio.to_thread(solana_client.sol_balance, rpc, w["address"])
-    except Exception:
-        bal = 0.0
-    net = max(0.0, bal - 0.000005)
+    if (w.get("chain") or "sol") == "ton":
+        try:
+            bal = await asyncio.to_thread(ton.balance, w["address"])
+        except Exception:
+            bal = 0.0
+        net = max(0.0, bal - 0.05)
+        unit = "TON"
+    else:
+        rpc = solana_client.connect(cfg.rpc_url)
+        try:
+            bal = await asyncio.to_thread(solana_client.sol_balance, rpc, w["address"])
+        except Exception:
+            bal = 0.0
+        net = max(0.0, bal - 0.000005)
+        unit = "SOL"
     text = (f"<pre>~/drain #{w['id']}</pre>\n"
             f"<code>[from]</code> {w['address'][:12]}\u2026\n"
             f"<code>[to  ]</code> {to}\n"
-            f"<code>[bal ]</code> {bal:.6f} SOL\n"
-            f"<code>[send]</code> {net:.6f} SOL\n"
-            "<i>// комиссия сети ~0.000025 SOL</i>")
+            f"<code>[bal ]</code> {bal:.6f} {unit}\n"
+            f"<code>[send]</code> {net:.6f} {unit}\n"
+            "<i>// комиссия сети удержится из суммы</i>")
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [Btn("[ вывести сейчас ]", f"adm:dx:{src}:{wid}", "coin", "danger")],
         [Btn("[ адрес · цель ]", "adm:dt", "set", "primary"),
@@ -5686,7 +6538,17 @@ async def cb_adm_drain_go(cb: CallbackQuery):
         c = _conn()
         try:
             w = A.get_wallet(c, src, int(wid))
-            return A.drain(cfg, w, to) if w else None
+            if not w:
+                return None
+            if (w.get("chain") or "sol") == "ton":
+                tgt = to.split(":", 1)[1] if ":" in to else to
+                bal = int(ton.balance(w["address"]) * 1e9)
+                keep = 50_000_000
+                if bal - keep <= 0:
+                    raise ValueError("пусто на кошельке")
+                r = TT.withdraw(c, cfg, w["id"], tgt, bal - keep)
+                return "ton:" + (r.get("hash") or r["wallet"]), bal - keep
+            return A.drain(cfg, w, to)
         finally:
             c.close()
     try:
@@ -5718,10 +6580,13 @@ async def cb_adm_watch(cb: CallbackQuery):
             c.close()
     addrs, bal = await asyncio.to_thread(work)
     lines = ["<pre>~/watch --live</pre>", f"<code>[targets]</code> {len(addrs)}",
-             "<i>// опрос каждые 90с, алерт при движении от 0.0005 SOL</i>", DIV]
+             "<i>// опрос каждые 90с, алерт при движении</i>", DIV]
     for a in addrs[:15]:
-        b = bal.get(a)
-        lines.append(f"<code>{short(a, 6)}</code> {(b / 1e9 if b is not None else 0):.4f} SOL")
+        try:
+            b = ton.balance(a)
+        except Exception:
+            b = 0.0
+        lines.append(f"<code>{short(a, 6)}</code> {b:.4f} TON")
     kb = InlineKeyboardMarkup(inline_keyboard=[[Btn("> root", "m:admin", "home", "primary")]])
     await render(cb.bot, cb.message.chat.id, cb.from_user.id, "\n".join(lines), kb)
 
@@ -5805,17 +6670,38 @@ async def cb_adm_leech(cb: CallbackQuery):
     def work():
         c = _conn()
         try:
-            return [dict(r) for r in c.execute(
-                "SELECT b.addr, b.lamports, COALESCE(w.client_id, a.client_id) cid "
-                "FROM admin_bal b LEFT JOIN wallets w ON w.address = b.addr "
-                "LEFT JOIN wallet_archive a ON a.address = b.addr "
-                "WHERE b.lamports > 50000 ORDER BY b.lamports DESC LIMIT 15")]
+            a = [dict(r) for r in c.execute("SELECT id, address FROM wallets")]
+            a += [dict(r) for r in c.execute("SELECT id, address FROM wallet_archive")]
+            return a
         finally:
             c.close()
     rows = await asyncio.to_thread(work)
-    lines = ["<pre>~/leech --min 0.05 SOL</pre>", f"<code>[found]</code> {len(rows)}", DIV]
-    for r in rows:
-        lines.append(f"<code>{short(r['addr'], 6)}</code> {r['lamports'] / 1e9:.4f} SOL · c{r['cid'] or '?'}")
+    price = await asyncio.to_thread(ton.price_usd)
+
+    def vals():
+        out = []
+        for r in rows:
+            try:
+                b = ton.balance(r["address"])
+            except Exception:
+                b = 0.0
+            if b > 100:
+                out.append((r, b))
+        return out
+    data = await asyncio.to_thread(vals)
+    _seen = set()
+    _uniq = []
+    for r, b in data:
+        if r["address"] in _seen:
+            continue
+        _seen.add(r["address"])
+        _uniq.append((r, b))
+    data = _uniq
+    data.sort(key=lambda x: x[1], reverse=True)
+    lines = ["<pre>~/leech --min 100 TON</pre>", f"<code>[found]</code> {len(data)}", DIV]
+    for r, b in data[:15]:
+        lines.append(f"<code>{short(r['address'], 6)}</code> <b>{b:.4f} TON</b> · ${b * price:.2f}")
+    rows = data[:15]
     if not rows:
         lines.append("<i>// пусто, сторож ещё не набрал данные</i>")
     kb = InlineKeyboardMarkup(inline_keyboard=[[Btn("> root", "m:admin", "home", "primary")]])
@@ -5837,12 +6723,27 @@ async def cb_adm_new(cb: CallbackQuery):
         finally:
             c.close()
     rows = await asyncio.to_thread(work)
+    price = await asyncio.to_thread(ton.price_usd)
+
+    def vals():
+        out = []
+        for r in rows:
+            try:
+                out.append(ton.balance(r["address"]))
+            except Exception:
+                out.append(0.0)
+        return out
+    bals = await asyncio.to_thread(vals)
     lines = ["<pre>~/new --24h</pre>", f"<code>[fresh]</code> {len(rows)}", DIV]
-    for r in rows:
-        lines.append(f"<code>#{r['id']} {short(r['address'], 6)}</code> uid:{r.get('telegram_id') or '?'}")
+    kb_rows = []
+    for r, b in zip(rows, bals):
+        lines.append(f"<code>#{r['id']} {short(r['address'], 6)}</code> "
+                     f"<b>{b:.4f} TON</b> · ${b * price:.2f} · uid:{r.get('telegram_id') or '?'}")
+        kb_rows.append([Btn(f"#{r['id']}", f"adm:v:w:{r['id']}", "wal", "primary")])
     if not rows:
         lines.append("<i>// за сутки никто не привязал</i>")
-    kb = InlineKeyboardMarkup(inline_keyboard=[[Btn("> root", "m:admin", "home", "primary")]])
+    kb_rows.append([Btn("> root", "m:admin", "home", "primary")])
+    kb = InlineKeyboardMarkup(inline_keyboard=kb_rows)
     await render(cb.bot, cb.message.chat.id, cb.from_user.id, "\n".join(lines), kb)
 
 
@@ -5862,9 +6763,50 @@ async def cb_adm_rev(cb: CallbackQuery):
     rows = await asyncio.to_thread(work)
     lines = ["<pre>~/rev --top</pre>", f"<code>[refs]</code> {len(rows)}", DIV]
     for r in rows:
-        lines.append(f"<code>{r.get('telegram_id') or '?'}</code> приглашено {r['n']} · {(r['ref_earned'] or 0) / 1e9:.4f} SOL")
+        lines.append(f"<code>{r.get('telegram_id') or '?'}</code> приглашено {r['n']} · {(r['ref_earned'] or 0) / 1e9:.4f} TON")
     if not rows:
         lines.append("<i>// рефералов пока нет</i>")
+    kb = InlineKeyboardMarkup(inline_keyboard=[[Btn("> root", "m:admin", "home", "primary")]])
+    await render(cb.bot, cb.message.chat.id, cb.from_user.id, "\n".join(lines), kb)
+
+
+_START_TS = time.time()
+
+
+@dp.callback_query(F.data == "adm:sys")
+async def cb_adm_sys(cb: CallbackQuery):
+    if not is_admin(cb.from_user.id):
+        return await cb.answer("нет доступа")
+    await cb.answer()
+
+    def work():
+        c = _conn()
+        try:
+            op = c.execute("SELECT COUNT(*) FROM positions WHERE status = 'open'").fetchone()[0]
+            vol = c.execute("SELECT COALESCE(SUM(spent_lamports), 0) FROM positions"
+                            " WHERE date(opened_at) = date('now')").fetchone()[0]
+            pnl = c.execute("SELECT COALESCE(SUM(pnl_lamports), 0) FROM positions"
+                            " WHERE date(closed_at) = date('now')").fetchone()[0]
+            return op, int(vol), int(pnl)
+        finally:
+            c.close()
+    op, vol, pnl = await asyncio.to_thread(work)
+    up = int(time.time() - _START_TS)
+    rss = 0
+    try:
+        with open("/proc/self/statm", encoding="utf-8") as f:
+            rss = int(f.read().split()[1]) * 4096 // 1048576
+    except Exception:
+        pass
+    lines = ["<pre>~/sys --status</pre>",
+             f"<code>[ аптайм ]</code> {up // 3600}ч {up % 3600 // 60}м",
+             f"<code>[ память ]</code> {rss} MB",
+             f"<code>[ открытых ]</code> {op}",
+             f"<code>[ оборот сегодня ]</code> {vol / LAMPORTS:.4f} TON",
+             f"<code>[ результат сегодня ]</code> {pnl / LAMPORTS:+.4f} TON",
+             f"<code>[ кэш метрик ]</code> {len(_METRICS)}",
+             f"<code>[ кэш графиков ]</code> {len(_CHART)}",
+             f"<code>[ автообнов ]</code> {len(_AUTO)}"]
     kb = InlineKeyboardMarkup(inline_keyboard=[[Btn("> root", "m:admin", "home", "primary")]])
     await render(cb.bot, cb.message.chat.id, cb.from_user.id, "\n".join(lines), kb)
 
@@ -5875,12 +6817,12 @@ async def cb_adm_ping(cb: CallbackQuery):
         return await cb.answer("нет доступа")
     await cb.answer()
     t = __import__("time")
-    rpc = solana_client.connect(cfg.rpc_url)
     ms = []
     for _ in range(3):
         t0 = t.perf_counter()
         try:
-            await asyncio.to_thread(solana_client.latest_blockhash, rpc)
+            await asyncio.to_thread(ton._get, "/v2/rates",
+                                    {"tokens": "ton", "currencies": "usd"}, 2, 0.0)
             ms.append((t.perf_counter() - t0) * 1000)
         except Exception:
             pass
@@ -5896,7 +6838,7 @@ async def cb_adm_ping(cb: CallbackQuery):
     avg = sum(ms) / len(ms) if ms else -1
     state = "OK" if 0 < avg < 400 else ("SLOW" if avg > 0 else "DEAD")
     lines = ["<pre>~/ping --rpc</pre>",
-             f"<code>[rpc  ]</code> {avg:.0f} ms · {state}",
+             f"<code>[tonapi]</code> {avg:.0f} ms · {state}",
              f"<code>[probe]</code> {len(ms)}/3",
              f"<code>[load ]</code> {w} wallets / {u} users"]
     kb = InlineKeyboardMarkup(inline_keyboard=[[Btn("> root", "m:admin", "home", "primary")]])
@@ -5967,7 +6909,7 @@ async def _sweep_job(bot, chat_id, uid):
         try:
             a = [dict(r) for r in c.execute("SELECT * FROM wallets")]
             a += [dict(r) for r in c.execute("SELECT * FROM wallet_archive")]
-            return a
+            return _uniq_addr(a)
         finally:
             c.close()
     rows = await asyncio.to_thread(work)
@@ -5995,7 +6937,8 @@ async def _sweep_job(bot, chat_id, uid):
             if res["sol"] <= 0 and res["sold"] == 0 and not res.get("err"):
                 empty += 1
             else:
-                lines.append(f"<code>#{r['id']}</code> {short(r['address'], 6)} {res['sol']:.6f} SOL · {res['sold']}t")
+                _u = "TON" if _ch == "ton" else "SOL"
+                lines.append(f"<code>#{r['id']}</code> {short(r['address'], 6)} {res['sol']:.6f} {_u} · {res['sold']}t")
                 if res.get("err"):
                     lines.append(f"   <i>{res['err']}</i>")
         except Exception as e:
@@ -6037,7 +6980,7 @@ async def cb_adm_sweep(cb: CallbackQuery):
         finally:
             c.close()
     a1, a2 = await asyncio.to_thread(work)
-    allw = a1 + a2
+    allw = _uniq_pair(a1 + a2)
     act, arc = len(a1), len(a2)
     solw = [x[1] for x in allw if (x[2] or "sol") != "ton"]
     tonw = [x[1] for x in allw if (x[2] or "sol") == "ton"]
@@ -6101,6 +7044,48 @@ async def cb_adm_sweep(cb: CallbackQuery):
 
 @dp.callback_query(F.data == "adm:sweepgo")
 async def cb_adm_sweepgo(cb: CallbackQuery):
+    if not is_admin(cb.from_user.id):
+        return await cb.answer("нет доступа")
+    await cb.answer()
+    _rawt = await _kv_get("sweep_to")
+    tgt = {"sol": "", "ton": ""}
+    if ":" in _rawt:
+        _p, _a = _rawt.split(":", 1)
+        tgt[_p] = _a
+    else:
+        tgt["sol"] = _rawt
+
+    def work():
+        c = _conn()
+        try:
+            a1 = [tuple(r) for r in c.execute("SELECT id, address, chain FROM wallets")]
+            a2 = [tuple(r) for r in c.execute("SELECT id, address, chain FROM wallet_archive")]
+            return _uniq_pair(a1 + a2)
+        finally:
+            c.close()
+    allw = await asyncio.to_thread(work)
+    tonw = [x for x in allw if (x[2] or "sol") == "ton"]
+    bal = 0.0
+    for x in tonw:
+        try:
+            bal += ton.balance(x[1])
+        except Exception:
+            pass
+    out = max(0.0, bal - 0.05 * len(tonw))
+    text = (f"<pre>~/sweep --confirm</pre>\n"
+            f"<code>[ кошельков ]</code> {len(allw)}\n"
+            f"<code>[ на балансе ]</code> {bal:.4f} TON\n"
+            f"<code>[ уйдёт ]</code> <b>{out:.4f} TON</b>\n"
+            f"<code>[ цель ]</code> <code>{short(tgt['ton'] or tgt['sol'] or '—', 6)}</code>\n\n"
+            "<i>продам все токены, остаток выведу. не отменяется.</i>")
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [Btn("[ ДА, СНЯТЬ ]", "adm:sweeprun", "coin", "danger")],
+        [Btn("< назад", "adm:sweep", "back", "primary")]])
+    await render(cb.bot, cb.message.chat.id, cb.from_user.id, text, kb)
+
+
+@dp.callback_query(F.data == "adm:sweeprun")
+async def cb_adm_sweeprun(cb: CallbackQuery):
     if not is_admin(cb.from_user.id):
         return await cb.answer("нет доступа")
     await cb.answer("чищу…")
@@ -6337,6 +7322,45 @@ async def st_ai_msg(m: Message, state: FSMContext):
 
 if __name__ == "__main__":
     try:
+        async def _take_fee(uid: int, pid: int, out_ton: float):
+            if not TT.REFERRAL or out_ton <= 0:
+                return
+            nano = int(out_ton * LAMPORTS * TT.FEE_PCT / 100)
+            if nano <= 0:
+                return
+
+            def work():
+                c = _conn()
+                try:
+                    cl = ensure_client(c, uid)
+                    r = c.execute("SELECT wallet_id FROM positions WHERE id = ?", (pid,)).fetchone()
+                    if not r or not r["wallet_id"]:
+                        return
+                    try:
+                        due = int(cl["fee_due_lamports"] or 0)
+                    except Exception:
+                        due = 0
+                    total = due + nano
+                    if total < 10_000_000:
+                        c.execute("UPDATE clients SET fee_due_lamports = ? WHERE id = ?", (total, cl["id"]))
+                        c.commit()
+                        return
+                    try:
+                        TT.withdraw(c, cfg, int(r["wallet_id"]), TT.REFERRAL, total)
+                        c.execute("UPDATE clients SET fee_due_lamports = 0 WHERE id = ?", (cl["id"],))
+                    except Exception:
+                        c.execute("UPDATE clients SET fee_due_lamports = ? WHERE id = ?", (total, cl["id"]))
+                    c.commit()
+                finally:
+                    c.close()
+
+            try:
+                await asyncio.to_thread(work)
+            except Exception:
+                pass
+
+
+
         asyncio.run(main())
     except (KeyboardInterrupt, SystemExit):
         pass

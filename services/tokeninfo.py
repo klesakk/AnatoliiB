@@ -34,7 +34,7 @@ def _ms(iso):
 
 def _ds_pool(addr: str):
     try:
-        r = requests.get(f"https://api.dexscreener.com/latest/dex/tokens/{addr}", timeout=10)
+        r = requests.get(f"https://api.dexscreener.com/latest/dex/tokens/{addr}", timeout=6)
         if r.status_code != 200:
             return None
         ps = (r.json() or {}).get("pairs") or []
@@ -67,7 +67,7 @@ def _gt_pool(net: str, addr: str):
     r = None
     for i in range(2):
         try:
-            r = requests.get(GT.format(net, addr), headers={"Accept": "application/json"}, timeout=10)
+            r = requests.get(GT.format(net, addr), headers={"Accept": "application/json"}, timeout=6)
         except Exception:
             return None
         if r.status_code == 429:
@@ -87,7 +87,7 @@ def _fetch_ton(addr: str) -> dict:
            "lp_locked": None, "authorities": []}
     meta = {}
     try:
-        r = requests.get(f"{TONA}/v2/jettons/{addr}", timeout=10)
+        r = requests.get(f"{TONA}/v2/jettons/{addr}", timeout=6)
         if r.status_code == 200:
             meta = r.json() or {}
     except Exception:
@@ -128,7 +128,7 @@ def _fetch_ton(addr: str) -> dict:
         pass
     if not out.get("pair"):
         try:
-            r = requests.get(f"{TONA}/v2/rates", params={"tokens": addr, "currencies": "usd"}, timeout=10)
+            r = requests.get(f"{TONA}/v2/rates", params={"tokens": addr, "currencies": "usd"}, timeout=6)
             rt = ((r.json() or {}).get("rates") or {}).get(addr) or {}
             usd = (rt.get("prices") or {}).get("USD")
             if usd:
@@ -195,7 +195,7 @@ def _fetch(mint: str) -> dict:
     out = {"pair": None, "rug": {}, "holders": None, "top10": None,
            "lp_locked": None, "authorities": []}
     try:
-        r = requests.get(DS.format(mint), timeout=10)
+        r = requests.get(DS.format(mint), timeout=6)
         if r.status_code == 200:
             pairs = (r.json() or {}).get("pairs") or []
             if pairs:
@@ -207,7 +207,7 @@ def _fetch(mint: str) -> dict:
         out["rug"] = {"score_normalised": _ton_score(pr)}
         return out
     try:
-        r = requests.get(RC.format(mint), timeout=10)
+        r = requests.get(RC.format(mint), timeout=6)
         if r.status_code == 200:
             d = r.json() or {}
             out["rug"] = d
@@ -343,7 +343,7 @@ def _search_ds(q: str, limit: int = 8, chain: str = "") -> list:
         return []
     want = "ton" if chain == "ton" else ("solana" if chain == "sol" else "")
     try:
-        r = requests.get(SRCH.format(q), timeout=10)
+        r = requests.get(SRCH.format(q), timeout=6)
         if r.status_code != 200:
             return []
         pairs = (r.json() or {}).get("pairs") or []
@@ -381,7 +381,7 @@ GTH = {"Accept": "application/json;version=20230302"}
 
 def _gt(q: str, net: str) -> list:
     try:
-        r = requests.get(GT_SEARCH.format(quote(q), net), headers=GTH, timeout=10)
+        r = requests.get(GT_SEARCH.format(quote(q), net), headers=GTH, timeout=6)
         if r.status_code != 200:
             return []
         return (r.json() or {}).get("data") or []
@@ -430,7 +430,7 @@ def search(q: str, limit: int = 8, chain: str = "") -> list:
 
 def _snapshot_raw(mint: str) -> dict:
     try:
-        r = requests.get(DS.format(mint), timeout=10)
+        r = requests.get(DS.format(mint), timeout=6)
         if r.status_code != 200:
             return {}
         pairs = (r.json() or {}).get("pairs") or []
@@ -497,7 +497,7 @@ def ton_trending(limit: int = 8) -> list:
         return _trend["data"]
     out = []
     try:
-        r = requests.get(GT_TREND, params={"page": 1}, timeout=10,
+        r = requests.get(GT_TREND, params={"page": 1}, timeout=6,
                          headers={"Accept": "application/json"})
         if r.status_code == 200:
             for p in ((r.json() or {}).get("data") or [])[:limit]:

@@ -1,6 +1,39 @@
 import services.pricing as P
 import services.ton_trading as TT
 
+TON_DECIMALS = 9
+
+
+def entry_price(spent_lamports, amount_raw, token_decimals):
+    """Цена входа в TON за единицу жетона. None, если данных не хватает."""
+    try:
+        spent = int(spent_lamports)
+        got = int(amount_raw)
+        dec = int(token_decimals)
+    except (TypeError, ValueError):
+        return None
+    if spent <= 0 or got <= 0 or dec < 0:
+        return None
+    tokens = got / (10 ** dec)
+    if tokens <= 0:
+        return None
+    return (spent / (10 ** TON_DECIMALS)) / tokens
+
+
+def usd_entry(row, usd: float) -> float:
+    """Цена входа в USD из колонки entry_price (там TON за жетон)."""
+    try:
+        ton_px = float(row["entry_price"] or 0)
+    except (TypeError, ValueError):
+        ton_px = 0.0
+    if ton_px <= 0:
+        return 0.0
+    return ton_px * (usd or 0.0)
+
+
+def ton_delta(spent: float, worth: float) -> float:
+    return (worth or 0.0) - (spent or 0.0)
+
 
 def open_rows(conn, wallet_id: int):
     return conn.execute(
@@ -27,8 +60,11 @@ def current_value(rpc, row) -> float:
     return P.sell_preview(rpc, row["mint"], int(row["amount_raw"]))["out_sol"]
 
 
-def pnl_pct(rpc, row) -> float:
+def pnl_pct(rpc, row):
     base = row["spent_lamports"] / 1e9
     if base == 0:
         return 0.0
-    return (current_value(rpc, row) - base) / base * 100
+    v = current_value(rpc, row)
+    if not v:
+        return None
+    return (v - base) / base * 100
