@@ -1,0 +1,15 @@
+.env
+.env.*
+venv/
+.venv/
+__pycache__/
+*.pyc
+*.log
+data/
+*.db
+*.db-wal
+*.db-shm
+!sample.db
+backups/
+.pytest_cache/
+project_dump_*.txt

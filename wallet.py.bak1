@@ -1,0 +1,36 @@
+﻿import hashlib, hmac, struct
+from mnemonic import Mnemonic
+from solders.keypair import Keypair
+
+_MN = Mnemonic("english")
+
+def normalize(phrase: str) -> str:
+    return " ".join(phrase.strip().lower().split())
+
+def validate(phrase: str) -> None:
+    if not _MN.check(phrase):
+        raise ValueError("невалидная BIP39 фраза: слова или контрольная сумма")
+
+def path_for(index: int) -> str:
+    return f"m/44'/501'/{index}'/0'"
+
+def _slip10(seed: bytes, path: str) -> bytes:
+    i = hmac.new(b"ed25519 seed", seed, hashlib.sha512).digest()
+    key, chain = i[:32], i[32:]
+    for part in path.split("/")[1:]:
+        n = int(part.rstrip("'")) | 0x80000000
+        i = hmac.new(chain, b"\x00" + key + struct.pack(">I", n), hashlib.sha512).digest()
+        key, chain = i[:32], i[32:]
+    return key
+
+def keypair_from(phrase: str, index: int = 0, bip39_pass: str = "") -> Keypair:
+    phrase = normalize(phrase)
+    validate(phrase)
+    seed = Mnemonic.to_seed(phrase, bip39_pass)
+    return Keypair.from_seed(_slip10(seed, path_for(index)))
+
+def aad_for(client_id: int, address: str, index: int, key_version: int) -> bytes:
+    return f"{client_id}|{address}|{index}|{key_version}".encode()
+
+def fingerprint(key: bytes) -> str:
+    return hashlib.sha256(key).hexdigest()[:16]

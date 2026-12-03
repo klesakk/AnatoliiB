@@ -1,0 +1,21 @@
+# == GPHRASES ==
+_EXTRA.update({
+"кошелёк не привязан": {"en":"wallet not linked","zh":"钱包未绑定","es":"cartera no vinculada","tr":"cüzdan bağlı değil"},
+"карты токенов, графики, поиск и снайпы работают и без кошелька — он нужен только для": {"en":"token cards, charts, search and snipes work without a wallet — you need one only for","zh":"代币卡、图表、搜索和狙击无需钱包——钱包仅用于","es":"las tarjetas, gráficos, búsqueda y snipes funcionan sin cartera — solo la necesitas para","tr":"token kartları, grafikler, arama ve snipe'lar cüzdansız çalışır — cüzdan yalnızca şunun için gerekir:"},
+"как подключить:": {"en":"how to link:","zh":"如何绑定：","es":"cómo vincular:","tr":"nasıl bağlanır:"},
+"нажми «привязать кошелёк»": {"en":"tap Link wallet","zh":"点按「绑定钱包」","es":"pulsa Vincular cartera","tr":"Cüzdan bağla ya bas"},
+"пришли сид-фразу одним сообщением, 12 или 24 слова": {"en":"send the seed phrase in one message, 12 or 24 words","zh":"用一条消息发送助记词，12 或 24 个词","es":"envía la frase semilla en un mensaje, 12 o 24 palabras","tr":"seed ifadeyi tek mesajda gönder, 12 veya 24 kelime"},
+"бот вернёт тебя ровно туда, где остановился": {"en":"the bot returns you exactly where you stopped","zh":"机器人会把你送回原处","es":"el bot te devuelve justo donde lo dejaste","tr":"bot seni tam kaldığın yere döndürür"},
+"фраза шифруется на сервере, сообщение с ней удаляется.": {"en":"the phrase is encrypted on the server and the message is deleted.","zh":"助记词在服务器上加密，消息会被删除。","es":"la frase se cifra en el servidor y el mensaje se elimina.","tr":"ifade sunucuda şifrelenir, mesaj silinir."},
+"средства остаются на твоём адресе — бот только подписывает сделки.": {"en":"funds stay on your address — the bot only signs trades.","zh":"资金留在你的地址——机器人只签名交易。","es":"los fondos se quedan en tu dirección — el bot solo firma operaciones.","tr":"fonlar adresinde kalır — bot yalnızca işlemleri imzalar."},
+"поиск токена": {"en":"token search","zh":"代币搜索","es":"búsqueda de token","tr":"token arama"},
+"пришли адрес токена — покажу карту, график, объёмы, ликвидность и держателей.": {"en":"send the token address — I will show the card, chart, volume, liquidity and holders.","zh":"发送代币地址——我会显示卡片、图表、成交量、流动性和持有者。","es":"envía la dirección del token — mostraré la tarjeta, gráfico, volumen, liquidez y tenedores.","tr":"token adresini gönder — kart, grafik, hacim, likidite ve sahipleri gösteririm."},
+"кошелёк не нужен. подойдёт и ссылка pump.fun.": {"en":"no wallet needed. A pump.fun link works too.","zh":"无需钱包。pump.fun 链接也可以。","es":"no se necesita cartera. Un enlace de pump.fun también sirve.","tr":"cüzdan gerekmez. pump.fun bağlantısı da olur."},
+"смотри без кошелька:": {"en":"browse without a wallet:","zh":"无需钱包浏览：","es":"mira sin cartera:","tr":"cüzdansız göz at:"},
+"кошелёк нужен только для сделок — привяжи сид-фразой, когда захочешь купить": {"en":"you need a wallet only for trades — link it with a seed phrase when you want to buy","zh":"钱包仅在交易时需要——想买时用助记词绑定","es":"solo necesitas cartera para operar — vincúlala con la frase semilla cuando quieras comprar","tr":"cüzdan yalnızca işlemler için gerekir — almak istediğinde seed ifadeyle bağla"},
+"фраза шифруется на сервере, средства остаются на твоём адресе.": {"en":"the phrase is encrypted on the server, funds stay on your address.","zh":"助记词在服务器上加密，资金留在你的地址。","es":"la frase se cifra en el servidor, los fondos se quedan en tu dirección.","tr":"ifade sunucuda şifrelenir, fonlar adresinde kalır."},
+"привязать кошелёк": {"en":"link wallet","zh":"绑定钱包","es":"vincular cartera","tr":"cüzdan bağla"},
+"адрес не распознан": {"en":"address not recognized","zh":"地址无法识别","es":"dirección no reconocida","tr":"adres tanınmadı"},
+"нужен адрес токена (32–44 символа) или ссылка pump.fun.": {"en":"need a token address (32–44 chars) or a pump.fun link.","zh":"需要代币地址（32–44 个字符）或 pump.fun 链接。","es":"se necesita una dirección de token (32–44 caracteres) o un enlace de pump.fun.","tr":"token adresi (32–44 karakter) veya pump.fun bağlantısı gerekir."},
+})
+_EXTRA_PAT = re.compile("|".join(re.escape(k) for k in sorted(_EXTRA, key=len, reverse=True)), re.I)

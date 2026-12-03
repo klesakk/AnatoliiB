@@ -1,0 +1,10 @@
+# == GPHRASES2 ==
+_WORDS["en"].update({"нужен":"needed","для":"for","сделок":"trades","когда":"when","привяжи":"link","сид":"seed","фразой":"phrase"})
+_WORDS["zh"].update({"нужен":"需要","для":"用于","сделок":"交易","когда":"当","привяжи":"绑定","сид":"助记词","фразой":"短语"})
+_WORDS["es"].update({"нужен":"necesario","для":"para","сделок":"operaciones","когда":"cuando","привяжи":"vincula","сид":"semilla","фразой":"frase"})
+_WORDS["tr"].update({"нужен":"gerekir","для":"için","сделок":"işlem","когда":"zaman","привяжи":"bağla","сид":"seed","фразой":"ifade"})
+_EXTRA.update({
+"<b>смотри без кошелька:</b> поиск токенов, карты, графики, снайпы, копитрейдинг": {"en":"<b>Browse without a wallet:</b> token search, cards, charts, snipes, copytrading","zh":"<b>无需钱包浏览：</b>代币搜索、卡片、图表、狙击、跟单","es":"<b>Mira sin cartera:</b> búsqueda de tokens, tarjetas, gráficos, snipes, copytrading","tr":"<b>Cüzdansız göz at:</b> token arama, kartlar, grafikler, snipe'lar, copytrading"},
+"<b>кошелёк нужен только для сделок</b> — привяжи сид-фразой, когда захочешь купить": {"en":"<b>You need a wallet only for trades</b> — link it with a seed phrase when you want to buy","zh":"<b>钱包仅在交易时需要</b>——想买时用助记词绑定","es":"<b>Solo necesitas cartera para operar</b> — vincúlala con la frase semilla cuando quieras comprar","tr":"<b>Cüzdan yalnızca işlemler için gerekir</b> — almak istediğinde seed ifadeyle bağla"},
+})
+_EXTRA_PAT = re.compile("|".join(re.escape(k) for k in sorted(_EXTRA, key=len, reverse=True)), re.I)
