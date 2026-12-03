@@ -1,0 +1,7080 @@
+SETCP 0
+DICTPUSHCONST 19, (xC_)
+DICTIGETJMPZ {
+  0 => <{
+    INMSG_BOUNCED
+    THROWIF 0
+    SDBEGINSQ x{DE8402CE}
+    IF:<{
+      LDU 64
+      PLDDICT
+      PUSHNULL
+      PUSHNULL
+      PUSHNULL
+      PUSHNULL
+      PUSHNULL
+      PUSHNULL
+      PUSHINT 133
+    }>ELSE<{
+      SDBEGINSQ x{D1735400}
+      IF:<{
+        LDU 64
+        LDMSGADDR
+        PLDDICT
+        PUSHNULL
+        PUSHNULL
+        PUSHNULL
+        PUSHNULL
+        PUSHNULL
+        PUSHINT 134
+      }>ELSE<{
+        SDBEGINSQ x{A5A7CBF8}
+        IF:<{
+          LDU 64
+          LDGRAMS
+          LDREF
+          PLDREFIDX 0
+          PUSHNULL
+          PUSHNULL
+          PUSHNULL
+          PUSHNULL
+          PUSHINT 135
+        }>ELSE<{
+          SDBEGINSQ x{7362D09C}
+          IF:<{
+            LDU 64
+            LDGRAMS
+            LDMSGADDR
+            LDU 1
+            SWAP
+            IF:<{
+              PLDREFIDX 0
+              PUSHINT 3
+            }>ELSE<{
+              PUSHINT 4
+            }>
+            PUSHNULL
+            PUSHNULL
+            PUSHNULL
+            PUSHINT 136
+          }>ELSE<{
+            SDBEGINSQ x{25251EE0}
+            IF:<{
+              LDU 64
+              LDREF
+              LDGRAMS
+              LDGRAMS
+              LDMSGADDR
+              DROP
+              PUSHNULL
+              PUSHNULL
+              PUSHNULL
+              PUSHINT 137
+            }>ELSE<{
+              SDBEGINSQ x{0D299E12}
+              IF:<{
+                LDU 64
+                LDREF
+                LDGRAMS
+                LDGRAMS
+                LDMSGADDR
+                DROP
+                PUSHNULL
+                PUSHNULL
+                PUSHNULL
+                PUSHINT 138
+              }>ELSE<{
+                SDBEGINSQ x{5652F1DF}
+                IF:<{
+                  LDU 64
+                  LDMSGADDR
+                  DROP
+                  PUSHNULL
+                  PUSHNULL
+                  PUSHNULL
+                  PUSHNULL
+                  PUSHNULL
+                  PUSHNULL
+                  PUSHINT 139
+                }>ELSE<{
+                  SDBEGINSQ x{29FF1BCF}
+                  IF:<{
+                    LDU 64
+                    LDGRAMS
+                    LDGRAMS
+                    LDMSGADDR
+                    LDMSGADDR
+                    DROP
+                    PUSHNULL
+                    PUSHNULL
+                    PUSHNULL
+                    PUSHINT 140
+                  }>ELSE<{
+                    SDBEGINSQ x{419A17B3}
+                    IF:<{
+                      LDU 64
+                      LDMSGADDR
+                      LDMSGADDR
+                      DROP
+                      PUSHNULL
+                      PUSHNULL
+                      PUSHNULL
+                      PUSHNULL
+                      PUSHNULL
+                      PUSHINT 141
+                    }>ELSE<{
+                      SDBEGINSQ x{BE3E3179}
+                      IF:<{
+                        LDU 64
+                        LDMSGADDR
+                        LDMSGADDR
+                        DROP
+                        PUSHNULL
+                        PUSHNULL
+                        PUSHNULL
+                        PUSHNULL
+                        PUSHNULL
+                        PUSHINT 142
+                      }>ELSE<{
+                        SDBEGINSQ x{20B5EF89}
+                        IF:<{
+                          LDU 64
+                          LDGRAMS
+                          LDGRAMS
+                          LDGRAMS
+                          LDI 1
+                          PLDREFIDX 0
+                          PUSHNULL
+                          PUSHNULL
+                          PUSHINT 143
+                        }>ELSE<{
+                          SDBEGINSQ x{F6F6A3AA}
+                          IF:<{
+                            LDU 64
+                            LDGRAMS
+                            LDGRAMS
+                            LDGRAMS
+                            LDMSGADDR
+                            LDGRAMS
+                            LDGRAMS
+                            PLDREFIDX 0
+                            PUSHINT 144
+                          }>ELSE<{
+                            SDBEGINSQ x{00D8D379}
+                            IF:<{
+                              LDU 64
+                              LDI 1
+                              LDI 1
+                              LDI 1
+                              PLDI 1
+                              PUSHNULL
+                              PUSHNULL
+                              PUSHNULL
+                              PUSHINT 145
+                            }>ELSE<{
+                              SDBEGINSQ x{909FDB65}
+                              IF:<{
+                                LDU 64
+                                LDU 2
+                                LDMSGADDR
+                                DROP
+                                PUSHNULL
+                                PUSHNULL
+                                PUSHNULL
+                                PUSHNULL
+                                PUSHNULL
+                                PUSHINT 146
+                              }>ELSE<{
+                                SDBEGINSQ x{9E17FBBE}
+                                IF:<{
+                                  LDU 64
+                                  LDGRAMS
+                                  LDU 2
+                                  LDMSGADDR
+                                  LDMSGADDR
+                                  DROP
+                                  PUSHNULL
+                                  PUSHNULL
+                                  PUSHNULL
+                                  PUSHINT 147
+                                }>ELSE<{
+                                  SDBEGINSQ x{F287E089}
+                                  IFNOTJMP:<{
+                                    PUSHPOW2DEC 16
+                                    THROWANY
+                                  }>
+                                  LDU 64
+                                  PLDREFIDX 0
+                                  PUSHNULL
+                                  PUSHNULL
+                                  PUSHNULL
+                                  PUSHNULL
+                                  XCHG s0, s5
+                                  PUSHNULL
+                                  PUSHNULL
+                                  XCHG3 s5, s1, s5
+                                  XCHG2 s4, s4
+                                  XCHG s0, s6
+                                  XCHG s0, s3
+                                  PUSHINT 148
+                                }>
+                                XCHG s6, s8
+                                XCHG s5, s7
+                                XCHG s4, s6
+                                XCHG s3, s5
+                                XCHG3 s4, s3, s0
+                              }>
+                              XCHG3 s8, s7, s0
+                              XCHG3 s6, s5, s0
+                              XCHG3 s4, s3, s0
+                            }>
+                            XCHG s3, s8
+                            XCHG3 s7, s6, s0
+                            XCHG s3, s5
+                            XCHG3 s4, s3, s0
+                            XCHG s1, s2
+                          }>
+                          XCHG s6, s8
+                          XCHG s5, s7
+                          XCHG s4, s6
+                          XCHG s3, s5
+                          XCHG3 s4, s3, s0
+                        }>
+                        XCHG s5, s8
+                        XCHG s4, s7
+                        XCHG s3, s6
+                        XCHG3 s5, s4, s0
+                        XCHG3 s1, s3, s0
+                      }>
+                    }>
+                    XCHG3 s8, s7, s0
+                    XCHG3 s6, s5, s0
+                    XCHG3 s4, s3, s0
+                  }>
+                  XCHG s5, s8
+                  XCHG s4, s7
+                  XCHG s3, s6
+                  XCHG3 s5, s4, s0
+                  XCHG3 s1, s3, s0
+                }>
+                XCHG s3, s8
+                XCHG3 s7, s6, s0
+                XCHG s3, s5
+                XCHG3 s4, s3, s0
+                XCHG s1, s2
+              }>
+            }>
+          }>
+          XCHG s7, s8
+          XCHG s6, s7
+          XCHG s5, s6
+          XCHG s4, s5
+          XCHG s3, s4
+          XCHG3 s1, s3, s0
+        }>
+        XCHG s7, s8
+        XCHG s6, s7
+        XCHG s5, s6
+        XCHG s4, s5
+        XCHG s3, s4
+        XCHG3 s1, s3, s0
+      }>
+      XCHG s7, s8
+      XCHG s6, s7
+      XCHG s5, s6
+      XCHG s4, s5
+      XCHG s3, s4
+      XCHG3 s1, s3, s0
+    }>
+    PUSH c4
+    CTOS
+    LDREF
+    LDREF
+    LDREF
+    LDDICT
+    SDBEGINSQ x{2_}
+    IF:<{
+      PUSHNULL
+      PUSHINT 149
+    }>ELSE<{
+      SDBEGINSQ x{6_}
+      IF:<{
+        LDMSGADDR
+        PUSHINT 150
+      }>ELSE<{
+        SDBEGINSQ x{A_}
+        IFNOTJMP:<{
+          THROW 63
+        }>
+        PUSHNULL
+        SWAP
+        PUSHINT 151
+      }>
+      XCHG s1, s2
+    }>
+    XCHG s0, s2
+    LDI 1
+    LDI 1
+    LDGRAMS
+    LDGRAMS
+    LDGRAMS
+    DROP
+    PUSHINT 133
+    PUSH s12
+    EQUAL
+    IFJMP:<{
+      BLKDROP2 3, 3
+      BLKDROP2 8, 8
+      PUSH s8
+      CONT:<{
+        NIP
+        INMSG_SRC
+        PUSHNULL
+        NEWC
+        STSLICECONST x{42_}
+        XCHG s1, s2
+        STSLICE
+        PUSHINT 3457702871
+        UR 143
+        XCHG s1, s3
+        STU 64
+        OVER
+        IR 32
+        XCHG s1, s2
+        STDICT
+        ENDC
+        PUSHINT 64
+        SENDRAWMSG
+        COMMIT
+        THROWANY
+      }>
+      SETCONTCTRMANY 187
+      PUSHINT 1
+      PUSHINT -1
+      SETCONTVARARGS
+      CONT:<{
+        PUSHINT 50000000
+        PUSHINT 40000
+        PUSHINT 0
+        GETGASFEE
+        ADD
+        INMSG_FWDFEE
+        PUSHINT 0
+        GETORIGINALFWDFEE
+        ADD
+        INMSG_VALUE
+        OVER
+        GEQ
+        THROWIFNOT 25
+        PUSHINT 149
+        XCHG2 s0, s5
+        EQUAL
+        THROWIFNOT 20
+        PUSH s7
+        CTOS
+        LDMSGADDR
+        LDMSGADDR
+        LDMSGADDR
+        NIP
+        LDU 16
+        NIP
+        LDU 16
+        LDDICT
+        LDDICT
+        SDBEGINSQ x{2_}
+        IFNOT:<{
+          SDBEGINSQ x{6_}
+          IFNOT:<{
+            SDBEGINSQ x{A_}
+            IFNOTJMP:<{
+              THROW 63
+            }>
+          }>
+        }>
+        LDDICT
+        LDDICT
+        ENDS
+        PUSH2 s6, s5
+        SDEQ
+        THROWIF 26
+        XCHG s0, s4
+        PUSHINT 5000
+        LEQ
+        THROWIFNOT 35
+        XCHG s0, s2
+        ISNULL
+        SWAP
+        ISNULL
+        PUSHINT 0
+        XCHG s0, s12
+        CTOS
+        LDMSGADDR
+        LDDICT
+        LDDICT
+        LDDICT
+        ENDS
+        PUSH s9
+        SDBEGINSQ x{A_}
+        NIP
+        IF:<{
+          BLKSWAP 1, 3
+          XCPU s9, s6
+          CALL:<{
+            OVER
+            REWRITESTDADDR
+            OVER
+            EQINT 0
+            BLKDROP2 1, 2
+            THROWIFNOT 32
+            PU2XC s2, s(-1), s1
+            PUSHPOW2 8
+            DICTUGET
+            NULLSWAPIFNOT
+            IF:<{
+              BLKDROP2 2, 1
+              LDMSGADDR
+              ENDS
+              DUP
+              REWRITESTDADDR
+              SWAP
+              EQINT 0
+              THROWIFNOT 32
+              SWAP
+            }>ELSE<{
+              DROP
+            }>
+            XCHG s0, s2
+            NEWC
+            STSLICE
+            XCHG3 s0, s1, s3
+            PUSHPOW2 8
+            DICTUSETGETB
+            NULLSWAPIFNOT
+            NIP
+            NOT
+            ROT
+          }>
+          SWAP
+          IF:<{
+            POP s15
+            XCHG s0, s14
+            PUSH s17
+            CALL:<{
+              MYADDR
+              PUSHINT 25000
+              PUSHINT 0
+              GETGASFEE
+              PUSHINT 10000000
+              MAX
+              PUSHINT 1
+              PUSHINT 364
+              PUSHINT 0
+              GETFORWARDFEE
+              PUSHINT 364
+              PUSHINT 1
+              PUSHINT 0
+              GETFORWARDFEE
+              XCHG s0, s2
+              ADD
+              ADD
+              NEWC
+              STSLICECONST x{42_}
+              XCHG s1, s4
+              STSLICE
+              XCHG2 s0, s3
+              STGRAMS
+              PUSHINT 745978227
+              UR 139
+              STU 64
+              STSLICE
+              STSLICECONST x{4_}
+              ENDC
+              PUSHINT 1
+              SENDRAWMSG
+            }>
+            PUSHINT 1
+            XCHG s0, s14
+          }>ELSE<{
+            DROP
+          }>
+          XCHG3 s8, s8, s8
+        }>ELSE<{
+          POP s9
+        }>
+        PUSH s7
+        SDBEGINSQ x{A_}
+        NIP
+        IF:<{
+          XCHG3 s0, s3, s7
+          XC2PU s8, s0, s5
+          CALL:<{
+            OVER
+            REWRITESTDADDR
+            OVER
+            EQINT 0
+            BLKDROP2 1, 2
+            THROWIFNOT 32
+            PU2XC s2, s(-1), s1
+            PUSHPOW2 8
+            DICTUGET
+            NULLSWAPIFNOT
+            IF:<{
+              BLKDROP2 2, 1
+              LDMSGADDR
+              ENDS
+              DUP
+              REWRITESTDADDR
+              SWAP
+              EQINT 0
+              THROWIFNOT 32
+              SWAP
+            }>ELSE<{
+              DROP
+            }>
+            XCHG s0, s2
+            NEWC
+            STSLICE
+            XCHG3 s0, s1, s3
+            PUSHPOW2 8
+            DICTUSETGETB
+            NULLSWAPIFNOT
+            NIP
+            NOT
+            ROT
+          }>
+          SWAP
+          IF:<{
+            PUSH s17
+            CALL:<{
+              MYADDR
+              PUSHINT 25000
+              PUSHINT 0
+              GETGASFEE
+              PUSHINT 10000000
+              MAX
+              PUSHINT 1
+              PUSHINT 364
+              PUSHINT 0
+              GETFORWARDFEE
+              PUSHINT 364
+              PUSHINT 1
+              PUSHINT 0
+              GETFORWARDFEE
+              XCHG s0, s2
+              ADD
+              ADD
+              NEWC
+              STSLICECONST x{42_}
+              XCHG s1, s4
+              STSLICE
+              XCHG2 s0, s3
+              STGRAMS
+              PUSHINT 745978227
+              UR 139
+              STU 64
+              STSLICE
+              STSLICECONST x{4_}
+              ENDC
+              PUSHINT 1
+              SENDRAWMSG
+            }>
+            XCHG s0, s13
+            INC
+            XCHG s0, s13
+          }>ELSE<{
+            DROP
+          }>
+          XCHG3 s7, s6, s7
+        }>ELSE<{
+          POP s7
+        }>
+        PUSH s5
+        PUSHINT 2
+        DICTUMIN
+        NULLSWAPIFNOT2
+        WHILE:<{
+        }>DO<{
+          SWAP
+          LDMSGADDR
+          LDU 40
+          NIP
+          ENDS
+          DUP
+          SDBEGINSQ x{A_}
+          NIP
+          IF:<{
+            XCHG s2, s3
+            XCHG3 s8, s9, s0
+            PUSH s6
+            CALL:<{
+              OVER
+              REWRITESTDADDR
+              OVER
+              EQINT 0
+              BLKDROP2 1, 2
+              THROWIFNOT 32
+              PU2XC s2, s(-1), s1
+              PUSHPOW2 8
+              DICTUGET
+              NULLSWAPIFNOT
+              IF:<{
+                BLKDROP2 2, 1
+                LDMSGADDR
+                ENDS
+                DUP
+                REWRITESTDADDR
+                SWAP
+                EQINT 0
+                THROWIFNOT 32
+                SWAP
+              }>ELSE<{
+                DROP
+              }>
+              XCHG s0, s2
+              NEWC
+              STSLICE
+              XCHG3 s0, s1, s3
+              PUSHPOW2 8
+              DICTUSETGETB
+              NULLSWAPIFNOT
+              NIP
+              NOT
+              ROT
+            }>
+            SWAP
+            IF:<{
+              PUSH s18
+              CALL:<{
+                MYADDR
+                PUSHINT 25000
+                PUSHINT 0
+                GETGASFEE
+                PUSHINT 10000000
+                MAX
+                PUSHINT 1
+                PUSHINT 364
+                PUSHINT 0
+                GETFORWARDFEE
+                PUSHINT 364
+                PUSHINT 1
+                PUSHINT 0
+                GETFORWARDFEE
+                XCHG s0, s2
+                ADD
+                ADD
+                NEWC
+                STSLICECONST x{42_}
+                XCHG s1, s4
+                STSLICE
+                XCHG2 s0, s3
+                STGRAMS
+                PUSHINT 745978227
+                UR 139
+                STU 64
+                STSLICE
+                STSLICECONST x{4_}
+                ENDC
+                PUSHINT 1
+                SENDRAWMSG
+              }>
+              XCHG s0, s14
+              INC
+              XCHG s0, s14
+            }>ELSE<{
+              DROP
+            }>
+            XCHG3 s7, s7, s8
+          }>ELSE<{
+            DROP
+          }>
+          PUSH s6
+          PUSHINT 2
+          DICTUGETNEXT
+          NULLSWAPIFNOT2
+        }>
+        2DROP
+        POP s4
+        POP s4
+        PUSHINT 25000
+        PUSHINT 0
+        GETGASFEE
+        PUSHINT 10000000
+        MAX
+        PUSHINT 1
+        PUSHINT 364
+        PUSHINT 0
+        GETFORWARDFEE
+        PUSHINT 364
+        PUSHINT 1
+        PUSHINT 0
+        GETFORWARDFEE
+        XCHG s0, s2
+        ADD
+        ADD
+        PUSHINT 14500
+        PUSHINT 0
+        GETGASFEE
+        ADD
+        PUSH s12
+        MUL
+        XCHG s1, s10
+        ADD
+        INMSG_VALUE
+        LEQ
+        THROWIFNOT 25
+        XCHG s0, s2
+        NEWC
+        STSLICE
+        STDICT
+        XCHG s1, s2
+        STDICT
+        XCHG s1, s2
+        STDICT
+        ENDC
+        PUSHINT 50000000
+        PUSHINT 2
+        RAWRESERVE
+        XCHG s0, s7
+        GTINT 0
+        IF:<{
+          INMSG_SRC
+          PUSHINT 150
+          INMSG_SRC
+          XCHG2 s0, s12
+          PUSHPOW2 7
+          CALL:<{
+            NEWC
+            STSLICECONST x{42_}
+            XCHG s1, s3
+            STSLICE
+            PUSHINT 3576854235
+            UR 143
+            STU 64
+            ENDC
+            SWAP
+            PUSHINT 2
+            OR
+            SENDRAWMSG
+          }>
+        }>ELSE<{
+          PUSHNULL
+          PUSHINT 151
+          INMSG_SRC
+          PUSHNULL
+          NEWC
+          STSLICECONST x{42_}
+          XCHG s1, s2
+          STSLICE
+          PUSHINT 3457702871
+          UR 143
+          XCHG s1, s13
+          STU 64
+          STSLICECONST x{00000000}
+          XCHG s1, s12
+          STDICT
+          ENDC
+          PUSHPOW2 7
+          SENDRAWMSG
+        }>
+        XCHG s0, s9
+        NEWC
+        STREF
+        XCHG s1, s8
+        STREF
+        XCHG s1, s6
+        STREF
+        XCHG s1, s4
+        STDICT
+        PUSHINT 149
+        PUSH s8
+        EQUAL
+        IF:<{
+          POP s6
+          POP s6
+          XCHG s0, s4
+          STSLICECONST x{2_}
+        }>ELSE<{
+          PUSHINT 150
+          XCHG2 s0, s8
+          EQUAL
+          IF:<{
+            XCHG s0, s6
+            STSLICECONST x{6_}
+            XCHG s1, s5
+            STSLICE
+          }>ELSE<{
+            POP s5
+            XCHG s0, s5
+            STSLICECONST x{A_}
+            XCHG s4, s5
+          }>
+        }>
+        XCHG s1, s3
+        STI 1
+        XCHG s1, s3
+        STI 1
+        XCHG2 s0, s3
+        STGRAMS
+        ROT
+        STGRAMS
+        SWAP
+        STGRAMS
+        ENDC
+        POP c4
+      }>
+      PUSH c1
+      BOOLOR
+      SWAP
+      TRY
+    }>
+    PUSHINT 135
+    PUSH s12
+    EQUAL
+    IFJMP:<{
+      POP s11
+      POP s13
+      POP s13
+      POP s13
+      POP s13
+      PUSH2 s8, s7
+      CONT:<{
+        OVER
+        ISTUPLE
+        IF:<{
+          SWAP
+          UNTUPLE 5
+          DROP
+        }>ELSE<{
+          NIP
+          INMSG_SRC
+          DUP
+          PUSHINT 0
+          PUSHNULL
+        }>
+        STORAGEFEES
+        PUSHINT 4
+        RAWRESERVE
+        PUSH s4
+        EQINT 25
+        DUP
+        IF:<{
+          POP s2
+          PUSHINT 0
+        }>ELSE<{
+          PUXC s6, s2
+          ADD
+        }>
+        NEWC
+        STSLICECONST x{42_}
+        XCHG s1, s4
+        STSLICE
+        XCHG2 s0, s3
+        STGRAMS
+        PUSHINT 840354313
+        UR 139
+        PUSH s6
+        UR 64
+        XCHG2 s0, s5
+        STGRAMS
+        PUSH s3
+        IR 32
+        STDICT
+        ENDC
+        PUSH s3
+        PUSHPOW2 7
+        PUSHINT 1
+        CONDSEL
+        SENDRAWMSG
+        XCHG s0, s2
+        IF:<{
+          BLKDROP2 2, 1
+        }>ELSE<{
+          XCHG s0, s2
+          PUSHPOW2 7
+          CALL:<{
+            NEWC
+            STSLICECONST x{42_}
+            XCHG s1, s3
+            STSLICE
+            PUSHINT 3576854235
+            UR 143
+            STU 64
+            ENDC
+            SWAP
+            PUSHINT 2
+            OR
+            SENDRAWMSG
+          }>
+        }>
+        COMMIT
+        THROWANY
+      }>
+      SETCONTCTRMANY 187
+      PUSHINT 2
+      PUSHINT -1
+      SETCONTVARARGS
+      CONT:<{
+        PUSHINT 151
+        PUSH s2
+        EQUAL
+        THROWIFNOT 22
+        PUSHINT 10000
+        PUSHINT 0
+        GETGASFEE
+        INMSG_FWDFEE
+        PUSHINT 0
+        GETORIGINALFWDFEE
+        ADD
+        INMSG_VALUE
+        LEQ
+        THROWIFNOT 25
+        INMSG_SRC
+        PUSHSLICE x{2_}
+        INMSG_FWDFEE
+        PUSHINT 0
+        GETORIGINALFWDFEE
+        XCHG s0, s8
+        XCHG s0, s17
+        XCHG s0, s8
+        XCHG s0, s7
+        XCHG s0, s16
+        XCHG s0, s7
+        XCHG s6, s15
+        XCHG s5, s14
+        XCHG s3, s13
+        XCHG s4, s12
+        XCHG s6, s11
+        XCHG s5, s10
+        XCHG s3, s9
+        XCHG s4, s8
+        XCHG s3, s7
+        XCHG s2, s6
+        REVERSE 4, 2
+        XCHG s1, s2
+        CALLDICT 20
+      }>
+      PUSH c1
+      BOOLOR
+      SWAP
+      TRY
+    }>
+    PUSHINT 136
+    PUSH s12
+    EQUAL
+    IFJMP:<{
+      POP s11
+      POP s14
+      POP s14
+      POP s14
+      PUSH3 s10, s9, s8
+      CONT:<{
+        OVER
+        ISTUPLE
+        IF:<{
+          POP s2
+          UNTUPLE 5
+        }>ELSE<{
+          NIP
+          XCPU s1, s0
+          PUSHINT 0
+          PUSHNULL
+          PUSHINT 0
+        }>
+        IF:<{
+          NEWC
+          STSLICECONST x{E8DB4696}
+          PUSH s5
+          IR 32
+          STDICT
+          ENDC
+          PUSHINT 3
+        }>ELSE<{
+          DUP
+          ISNULL
+          NOT
+          IF:<{
+            PUSHINT 3
+          }>ELSE<{
+            DROP
+            PUSHSLICE x{}
+            PUSHINT 4
+          }>
+        }>
+        STORAGEFEES
+        PUSHINT 4
+        RAWRESERVE
+        PUSH s5
+        EQINT 25
+        DUP
+        IF:<{
+          PUSHINT 0
+        }>ELSE<{
+          PUSHINT 50000000
+          PUSH s4
+          ADD
+        }>
+        INMSG_SRC
+        PUSHNULL
+        NEWC
+        STSLICECONST x{0F8A7EA5}
+        PUSH s12
+        UR 64
+        XCHG2 s0, s11
+        STGRAMS
+        XCHG s1, s7
+        STSLICE
+        PUSH s7
+        STSLICER
+        XCHG s1, s9
+        STDICT
+        XCHG2 s0, s4
+        STGRAMS
+        SWAP
+        EQINT 3
+        IF:<{
+          STSLICECONST x{C_}
+          STREF
+        }>ELSE<{
+          STSLICECONST x{4_}
+          STSLICE
+        }>
+        ENDC
+        NEWC
+        STSLICECONST x{42_}
+        XCHG s1, s3
+        STSLICE
+        XCHG2 s0, s5
+        STGRAMS
+        PUSHINT 1
+        UR 107
+        STREF
+        ENDC
+        PUSH s3
+        PUSHPOW2 7
+        PUSHINT 1
+        CONDSEL
+        SENDRAWMSG
+        XCHG s0, s2
+        IF:<{
+          BLKDROP2 2, 1
+        }>ELSE<{
+          XCHG s0, s2
+          PUSHPOW2 7
+          CALL:<{
+            NEWC
+            STSLICECONST x{42_}
+            XCHG s1, s3
+            STSLICE
+            PUSHINT 3576854235
+            UR 143
+            STU 64
+            ENDC
+            SWAP
+            PUSHINT 2
+            OR
+            SENDRAWMSG
+          }>
+        }>
+        COMMIT
+        THROWANY
+      }>
+      SETCONTCTRMANY 187
+      PUSHINT 3
+      PUSHINT -1
+      SETCONTVARARGS
+      CONT:<{
+        PUSHINT 151
+        PUSH s3
+        EQUAL
+        THROWIFNOT 22
+        PUSHINT 15000
+        PUSHINT 0
+        GETGASFEE
+        INMSG_FWDFEE
+        PUSHINT 0
+        GETORIGINALFWDFEE
+        ADD
+        PUSHINT 50000000
+        ADD
+        INMSG_VALUE
+        LEQ
+        THROWIFNOT 25
+        XCHG s0, s14
+        EQINT 3
+        IF:<{
+          XCHG s0, s14
+          CTOS
+        }>ELSE<{
+          XCHG s0, s14
+        }>
+        SDBEGINSQ x{CBC33949}
+        THROWIFNOT 63
+        LDREF
+        LDREF
+        ENDS
+        PUSH s4
+        CTOS
+        LDMSGADDR
+        NIP
+        LDDICT
+        LDDICT
+        LDDICT
+        ENDS
+        INMSG_SRC
+        CALL:<{
+          NIP
+          BLKDROP2 1, 2
+          REWRITESTDADDR
+          SWAP
+          EQINT 0
+          THROWIFNOT 32
+          SWAP
+          PUSHPOW2 8
+          DICTUGET
+          NULLSWAPIFNOT
+          THROWIFNOT 40
+          LDMSGADDR
+          ENDS
+        }>
+        INMSG_FWDFEE
+        PUSHINT 0
+        GETORIGINALFWDFEE
+        XCHG s0, s8
+        XCHG s0, s17
+        XCHG s0, s8
+        XCHG s0, s7
+        XCHG s0, s16
+        XCHG s0, s7
+        XCHG s6, s15
+        XCHG s5, s14
+        XCHG s8, s13
+        XCHG s4, s12
+        XCHG s7, s11
+        XCHG s6, s10
+        XCHG s5, s9
+        XCHG s5, s7
+        XCHG s4, s5
+        XCHG3 s1, s4, s0
+        CALLDICT 20
+      }>
+      PUSH c1
+      BOOLOR
+      SWAP
+      TRY
+    }>
+    PUSHINT 137
+    PUSH s12
+    EQUAL
+    IFJMP:<{
+      POP s4
+      POP s10
+      POP s13
+      POP s13
+      POP s13
+      PUSH s8
+      CTOS
+      LDGRAMS
+      LDGRAMS
+      LDGRAMS
+      LDU 16
+      LDREF
+      ENDS
+      PUSH s18
+      BLKSWAP 5, 1
+      CALL:<{
+        PUSHINT 0
+        PUSHREF (ECC73BA081F8F510E852499B926C3524F1C2B03A9B62063C31E7DAC57990F0EB)
+        NEWC
+        XCHG2 s0, s7
+        STGRAMS
+        XCHG2 s0, s5
+        STGRAMS
+        XCHG2 s0, s3
+        STGRAMS
+        STU 16
+        STREF
+        ENDC
+        MYADDR
+        SWAP
+        NEWC
+        STREF
+        STSLICE
+        XCHG s1, s3
+        STSLICE
+        STSLICECONST x{00}
+        ENDC
+        PUSHINT 130
+        PUSHINT 8
+        MYADDR
+        PUSHINT 131
+      }>
+      NIP
+      INMSG_SRC
+      PUSHINT 130
+      XCHG2 s0, s4
+      EQUAL
+      IF:<{
+        PUSHINT 131
+        OVER
+        EQUAL
+        IF:<{
+          PUXC2 s1, s4, s3
+          2DUP
+          HASHCU
+          SWAP
+          HASHCU
+          2SWAP
+          CDEPTH
+          SWAP
+          CDEPTH
+          PUSH s4
+          LSHIFT 10
+          PUSHINT 33784224
+          ADD
+          NEWC
+          STU 32
+          STU 16
+          STU 16
+          STU 256
+          STU 256
+          PUSHINT 1
+          HASHEXT 0
+          NIP
+        }>ELSE<{
+          XCHG2 s4, s3
+          2DUP
+          HASHCU
+          SWAP
+          HASHCU
+          2SWAP
+          CDEPTH
+          SWAP
+          CDEPTH
+          NEWC
+          STSLICECONST x{020134}
+          STU 16
+          STU 16
+          STU 256
+          STU 256
+          PUSHINT 1
+          HASHEXT 0
+          XCHG s2, s3
+        }>
+      }>ELSE<{
+        POP s4
+        XCHG s0, s2
+        HASHCU
+      }>
+      PUSHINT 131
+      PUSH s4
+      EQUAL
+      IF:<{
+        PUSHPOW2 8
+        PUSH s3
+        SUB
+        POW2
+        DEC
+        AND
+      }>
+      SWAP
+      REWRITESTDADDR
+      PUSHINT 131
+      XCHG2 s0, s5
+      EQUAL
+      IF:<{
+        PUSHPOW2 8
+        XCHG2 s0, s3
+        SUB
+        POW2
+        DEC
+        XCHG s1, s3
+        AND
+        XCHG s0, s2
+      }>ELSE<{
+        POP s2
+      }>
+      XCHG s1, s2
+      EQUAL
+      XCHG s0, s2
+      EQUAL
+      AND
+      THROWIFNOT 23
+      PUSH s3
+      CTOS
+      LDMSGADDR
+      NIP
+      LDDICT
+      LDDICT
+      LDDICT
+      ENDS
+      PUSH3 s12, s11, s10
+      PUSH s20
+      PUSH3 s12, s6, s5
+      PUSH s7
+      CONT:<{
+        NIP
+        XCHG s0, s7
+        CTOS
+        LDGRAMS
+        NIP
+        LDGRAMS
+        NIP
+        LDGRAMS
+        NIP
+        LDU 16
+        NIP
+        LDREF
+        ENDS
+        CTOS
+        LDMSGADDR
+        NIP
+        LDGRAMS
+        NIP
+        LDDICT
+        NIP
+        LDI 1
+        NIP
+        LDMSGADDR
+        LDGRAMS
+        LDDICT
+        LDI 1
+        LDMSGADDR
+        ENDS
+        XCHG s11, s12
+        XCHG s8, s10
+        XCHG s7, s9
+        XCHG s6, s8
+        XCHG s5, s7
+        PUSHINT 0
+        CALLDICT 19
+        COMMIT
+        THROWANY
+      }>
+      SETCONTCTRMANY 187
+      PUSHINT 8
+      PUSHINT -1
+      SETCONTVARARGS
+      CONT:<{
+        XCPU s5, s13
+        CALL:<{
+          OVER
+          PUSHINT 2
+          DICTUMIN
+          NULLSWAPIFNOT2
+          WHILE:<{
+          }>DO<{
+            PUXC s0, s1
+            LDU 40
+            LDGRAMS
+            LDVARUINT32
+            LDU 40
+            ENDS
+            PUSH s6
+            CALL:<{
+              NOW
+              PUSH s2
+              LEQ
+              IFJMP:<{
+                DROP
+              }>
+              DUP
+              EQINT 0
+              IFJMP:<{
+                2DROP
+                NOW
+              }>
+              NOW
+              ROT
+              SUB
+              PUSH s4
+              MIN
+              PUSH s4
+              GTINT 0
+              IF:<{
+                PUSH3 s0, s3, s4
+                MULDIV
+                PUSH s4
+                MIN
+              }>ELSE<{
+                PUSHINT 0
+              }>
+              XCHG s0, s5
+              SUBR
+              XCPU s3, s4
+              SUB
+              XCHG2 s4, s4
+              LSHIFT#DIV 120
+              ADD
+              XCHG s1, s2
+              NOW
+            }>
+            XCHG s0, s3
+            NEWC
+            STU 40
+            ROT
+            STGRAMS
+            SWAP
+            STVARUINT32
+            STU 40
+            XCHG3 s0, s0, s4
+            PUSHINT 2
+            DICTUSETB
+            XCPU s2, s2
+            PUSHINT 2
+            DICTUGETNEXT
+            NULLSWAPIFNOT2
+          }>
+          BLKDROP 3
+        }>
+        PUSH s10
+        PUSH s18
+        PUSH s15
+        EQINT 0
+        IF:<{
+          PUSH s12
+          PUSH s20
+          MUL
+          CALL:<{
+            DUP
+            LESSINT 2
+            IFRET
+            DUP
+            PUSHINT 1
+            OVER
+            PUSHPOW2 128
+            GEQ
+            IF:<{
+              DROP
+              RSHIFT 128
+              PUSHPOW2 64
+            }>
+            OVER
+            PUSHPOW2 64
+            GEQ
+            IF:<{
+              SWAP
+              RSHIFT 64
+              SWAP
+              LSHIFT 32
+            }>
+            OVER
+            PUSHPOW2 32
+            GEQ
+            IF:<{
+              SWAP
+              RSHIFT 32
+              SWAP
+              LSHIFT 16
+            }>
+            OVER
+            PUSHPOW2 16
+            GEQ
+            IF:<{
+              SWAP
+              RSHIFT 16
+              SWAP
+              LSHIFT 8
+            }>
+            OVER
+            PUSHPOW2 8
+            GEQ
+            IF:<{
+              SWAP
+              RSHIFT 8
+              SWAP
+              LSHIFT 4
+            }>
+            OVER
+            GTINT 15
+            IF:<{
+              SWAP
+              RSHIFT 4
+              SWAP
+              LSHIFT 2
+            }>
+            SWAP
+            GTINT 3
+            IF:<{
+              LSHIFT 1
+            }>
+            MULINT 3
+            RSHIFT 1
+            2DUP
+            DIV
+            ADD
+            RSHIFT 1
+            2DUP
+            DIV
+            ADD
+            RSHIFT 1
+            2DUP
+            DIV
+            ADD
+            RSHIFT 1
+            2DUP
+            DIV
+            ADD
+            RSHIFT 1
+            2DUP
+            DIV
+            ADD
+            RSHIFT 1
+            2DUP
+            DIV
+            ADD
+            RSHIFT 1
+            TUCK
+            DIV
+            OVER
+            LESS
+            PUSHINT 1
+            PUSHINT 0
+            CONDSELCHK
+            SUB
+          }>
+        }>ELSE<{
+          PUSH2 s0, s11
+          PUSH s19
+          MULDIV
+          XCHG s1, s2
+          MIN
+          DUP
+          PUSH s18
+          PUSH s13
+          MULDIV
+          XCHG s1, s2
+          MIN
+          PUSH3 s1, s15, s11
+          MULDIV
+          OVER
+          PUSH s17
+          PUSH s20
+          MULDIV
+          MIN
+        }>
+        XCHG s0, s14
+        CTOS
+        LDGRAMS
+        NIP
+        LDGRAMS
+        NIP
+        LDGRAMS
+        LDU 16
+        LDREF
+        ENDS
+        PUSH s16
+        GTINT 0
+        IF:<{
+          PUSH s16
+          XCHG2 s0, s3
+          GEQ
+          NEQINT 0
+        }>ELSE<{
+          POP s2
+          PUSHINT 0
+        }>
+        THROWIFNOT 30
+        XCPU s13, s3
+        ADD
+        XCHG s0, s19
+        PUSH s2
+        ADD
+        XCHG s0, s17
+        PUSH s15
+        ADD
+        PUSH s12
+        NEWC
+        STREF
+        PUSH s12
+        STREFR
+        XCHG s1, s11
+        STREF
+        PUXC s4, s(-1)
+        STDICT
+        PUSHINT 149
+        PUSH s9
+        EQUAL
+        IF:<{
+          POP s7
+          POP s7
+          XCHG s0, s5
+          STSLICECONST x{2_}
+        }>ELSE<{
+          PUSHINT 150
+          XCHG2 s0, s9
+          EQUAL
+          IF:<{
+            XCHG s0, s7
+            STSLICECONST x{6_}
+            XCHG s1, s6
+            STSLICE
+          }>ELSE<{
+            POP s6
+            XCHG s0, s6
+            STSLICECONST x{A_}
+            XCHG s5, s6
+          }>
+        }>
+        STSLICECONST x{C_}
+        SWAP
+        XCHG s0, s16
+        SWAP
+        STI 1
+        PUSH s7
+        STGRAMS
+        PUSH s16
+        STGRAMS
+        PUSH s14
+        STGRAMS
+        ENDC
+        POP c4
+        XCHG s0, s4
+        CTOS
+        LDMSGADDR
+        LDGRAMS
+        LDDICT
+        LDI 1
+        LDMSGADDR
+        NIP
+        LDGRAMS
+        NIP
+        LDDICT
+        NIP
+        LDI 1
+        NIP
+        LDMSGADDR
+        ENDS
+        NEWC
+        SWAP
+        XCHG s0, s20
+        STGRAMS
+        SWAP
+        XCHG s0, s17
+        STGRAMS
+        XCHG2 s0, s9
+        STGRAMS
+        PUSH s9
+        STREFR
+        ENDC
+        PUSH s16
+        PUXC2 s6, s2, s(-1)
+        PUSH s15
+        XCHG s0, s2
+        SWAP
+        XCHG s0, s21
+        SWAP
+        PUXC s5, s(-1)
+        XCHG s0, s22
+        CALLDICT 23
+        DROP
+        XCHG2 s10, s14
+        SUB
+        SWAP
+        XCHG s0, s16
+        SWAP
+        XCHG s0, s2
+        SUB
+        PUSHINT -1
+        PUSH s11
+        XCHG s0, s8
+        XCHG s0, s7
+        XCHG s0, s6
+        XCHG s0, s17
+        XCHG s0, s6
+        PUSH s14
+        XCHG s6, s11
+        XCHG s5, s11
+        XCHG s0, s2
+        PUSH s17
+        XCHG s0, s2
+        PUSH s19
+        XCHG s0, s2
+        SWAP
+        XCHG s0, s16
+        SWAP
+        PUSH s18
+        SWAP
+        CALLDICT 19
+        XCHG s0, s4
+        CTOS
+        LDGRAMS
+        NIP
+        LDGRAMS
+        NIP
+        LDGRAMS
+        NIP
+        LDGRAMS
+        NIP
+        LDVARUINT32
+        LDVARUINT32
+        ENDS
+        XCHG s0, s6
+        CALL:<{
+          PUSHINT 0
+          PUSHREF (FC5B2E9F921929F816F4BECFB64830E5702F3296C5D452288470EB799CC11D56)
+          MYADDR
+          PUSHINT 0
+          PUSHINT 0
+          NEWC
+          ROT
+          STVARUINT32
+          STSLICECONST x{00}
+          SWAP
+          STVARUINT32
+          STSLICECONST x{00}
+          ENDC
+          PUSHNULL
+          XCHG s0, s2
+          NEWC
+          STSLICE
+          XCHG s1, s5
+          STSLICE
+          STSLICECONST x{00}
+          XCHG s1, s4
+          STREF
+          XCHG s1, s3
+          STDICT
+          ENDC
+          PUSHINT 130
+          PUSHINT 8
+          MYADDR
+          XCHG s4, s5
+          PUSHINT 131
+        }>
+        NEWC
+        STSLICECONST x{855AFCBD}
+        XCHG s1, s11
+        STU 64
+        XCHG2 s0, s9
+        STGRAMS
+        XCHG s1, s10
+        STU 16
+        XCHG2 s0, s12
+        STGRAMS
+        XCHG s1, s12
+        STDICT
+        XCHG s1, s9
+        STSLICE
+        ROT
+        STVARUINT32
+        XCHG2 s0, s6
+        STVARUINT32
+        STDICT
+        ENDC
+        NEWC
+        STSLICECONST x{424_}
+        XCHG s1, s5
+        STI 8
+        PUSHINT 130
+        PUSH s7
+        EQUAL
+        IF:<{
+          PUSHINT 131
+          PUSH s3
+          EQUAL
+          IF:<{
+            PUSH3 s3, s5, s7
+            2DUP
+            HASHCU
+            SWAP
+            HASHCU
+            2SWAP
+            CDEPTH
+            SWAP
+            CDEPTH
+            PUSH s4
+            LSHIFT 10
+            PUSHINT 33784224
+            ADD
+            NEWC
+            STU 32
+            STU 16
+            STU 16
+            STU 256
+            STU 256
+            PUSHINT 1
+            HASHEXT 0
+            NIP
+          }>ELSE<{
+            PUSH2 s5, s7
+            2DUP
+            HASHCU
+            SWAP
+            HASHCU
+            2SWAP
+            CDEPTH
+            SWAP
+            CDEPTH
+            NEWC
+            STSLICECONST x{020134}
+            STU 16
+            STU 16
+            STU 256
+            STU 256
+            PUSHINT 1
+            HASHEXT 0
+          }>
+        }>ELSE<{
+          PUSH s7
+          HASHCU
+        }>
+        PUSHINT 131
+        PUSH s4
+        EQUAL
+        IF:<{
+          PUSHPOW2 8
+          PUSH s5
+          SUB
+          POW2
+          DEC
+          AND
+          PUSHPOW2 8
+          PUSH s5
+          SUB
+          XCHG s0, s3
+          PUSHINT 11
+          PUSH s6
+          SDSUBSTR
+          ROT
+          STSLICE
+          ROT
+          STUX
+        }>ELSE<{
+          POP s2
+          STU 256
+        }>
+        PUSHINT 0
+        UR 109
+        PUSHINT 130
+        XCHG2 s0, s6
+        EQUAL
+        IF:<{
+          PUSHINT 131
+          EQUAL
+          IF:<{
+            XCHG s0, s3
+            STSLICECONST x{B_}
+            XCHG s1, s3
+            STU 5
+            STSLICECONST x{6C_}
+          }>ELSE<{
+            DROP
+            XCHG s0, s2
+            STSLICECONST x{8D}
+          }>
+          STREF
+          XCHG s1, s2
+          STREF
+        }>ELSE<{
+          XCHG s2, s3
+          BLKDROP 3
+          SWAP
+          STSLICECONST x{F_}
+          XCHG s1, s2
+          STREF
+        }>
+        STREF
+        ENDC
+        PUSHPOW2 7
+        SENDRAWMSG
+      }>
+      PUSH c1
+      BOOLOR
+      SWAP
+      TRY
+    }>
+    PUSHINT 138
+    PUSH s12
+    EQUAL
+    IFJMP:<{
+      XCHG s8, s9
+      BLKDROP 9
+      POP s2
+      POP s5
+      POP s5
+      POP s5
+      DUP
+      CTOS
+      LDGRAMS
+      LDGRAMS
+      LDGRAMS
+      LDU 16
+      LDREF
+      ENDS
+      XCHG s5, s10
+      CALL:<{
+        PUSHINT 0
+        PUSHREF (ECC73BA081F8F510E852499B926C3524F1C2B03A9B62063C31E7DAC57990F0EB)
+        NEWC
+        XCHG2 s0, s7
+        STGRAMS
+        XCHG2 s0, s5
+        STGRAMS
+        XCHG2 s0, s3
+        STGRAMS
+        STU 16
+        STREF
+        ENDC
+        MYADDR
+        SWAP
+        NEWC
+        STREF
+        STSLICE
+        XCHG s1, s3
+        STSLICE
+        STSLICECONST x{00}
+        ENDC
+        PUSHINT 130
+        PUSHINT 8
+        MYADDR
+        PUSHINT 131
+      }>
+      NIP
+      INMSG_SRC
+      PUSHINT 130
+      XCHG2 s0, s4
+      EQUAL
+      IF:<{
+        PUSHINT 131
+        OVER
+        EQUAL
+        IF:<{
+          PUXC2 s1, s4, s3
+          2DUP
+          HASHCU
+          SWAP
+          HASHCU
+          2SWAP
+          CDEPTH
+          SWAP
+          CDEPTH
+          PUSH s4
+          LSHIFT 10
+          PUSHINT 33784224
+          ADD
+          NEWC
+          STU 32
+          STU 16
+          STU 16
+          STU 256
+          STU 256
+          PUSHINT 1
+          HASHEXT 0
+          NIP
+        }>ELSE<{
+          XCHG2 s4, s3
+          2DUP
+          HASHCU
+          SWAP
+          HASHCU
+          2SWAP
+          CDEPTH
+          SWAP
+          CDEPTH
+          NEWC
+          STSLICECONST x{020134}
+          STU 16
+          STU 16
+          STU 256
+          STU 256
+          PUSHINT 1
+          HASHEXT 0
+          XCHG s2, s3
+        }>
+      }>ELSE<{
+        POP s4
+        XCHG s0, s2
+        HASHCU
+      }>
+      PUSHINT 131
+      PUSH s4
+      EQUAL
+      IF:<{
+        PUSHPOW2 8
+        PUSH s3
+        SUB
+        POW2
+        DEC
+        AND
+      }>
+      SWAP
+      REWRITESTDADDR
+      PUSHINT 131
+      XCHG2 s0, s5
+      EQUAL
+      IF:<{
+        PUSHPOW2 8
+        XCHG2 s0, s3
+        SUB
+        POW2
+        DEC
+        XCHG s1, s3
+        AND
+        XCHG s0, s2
+      }>ELSE<{
+        POP s2
+      }>
+      XCHG s1, s2
+      EQUAL
+      XCHG s0, s2
+      EQUAL
+      AND
+      THROWIFNOT 23
+      XCHG s0, s4
+      CTOS
+      LDGRAMS
+      NIP
+      LDGRAMS
+      NIP
+      LDGRAMS
+      NIP
+      LDU 16
+      NIP
+      LDREF
+      ENDS
+      CTOS
+      LDMSGADDR
+      NIP
+      LDGRAMS
+      NIP
+      LDDICT
+      NIP
+      LDI 1
+      NIP
+      LDMSGADDR
+      LDGRAMS
+      LDDICT
+      LDI 1
+      LDMSGADDR
+      ENDS
+      XCHG s0, s6
+      CTOS
+      LDMSGADDR
+      NIP
+      LDDICT
+      LDDICT
+      LDDICT
+      ENDS
+      XCHG s10, s11
+      XCHG s7, s10
+      XCHG3 s9, s8, s7
+      XCHG3 s6, s1, s5
+      XCHG3 s4, s3, s3
+      PUSHINT 0
+      CALLDICT 19
+    }>
+    PUSHINT 134
+    PUSH s12
+    EQUAL
+    IFJMP:<{
+      POP s11
+      POP s12
+      POP s12
+      POP s12
+      POP s12
+      POP s12
+      POP s12
+      PUSHINT 150
+      PUSH s12
+      EQUAL
+      THROWIFNOT 21
+      PUSH s12
+      SDBEGINSQ x{A_}
+      NIP
+      THROWIFNOT 24
+      SWAP
+      CTOS
+      LDMSGADDR
+      LDDICT
+      LDDICT
+      LDDICT
+      ENDS
+      INMSG_SRC
+      BLKSWAP 1, 4
+      XCHG s0, s16
+      CALL:<{
+        SWAP
+        REWRITESTDADDR
+        SWAP
+        EQINT 0
+        THROWIFNOT 32
+        ROT
+        PUSHPOW2 8
+        DICTUDELGET
+        NULLSWAPIFNOT
+        THROWIFNOT 41
+        LDMSGADDR
+        ENDS
+        ROT
+        CALL:<{
+          OVER
+          REWRITESTDADDR
+          SWAP
+          EQINT 0
+          THROWIFNOT 32
+          OVER
+          NEWC
+          STSLICE
+          XCHG3 s0, s1, s6
+          PUSHPOW2 8
+          DICTUSETGETB
+          NULLSWAPIFNOT
+          NIP
+          THROWIF 39
+          XCHG s0, s4
+          REWRITESTDADDR
+          SWAP
+          EQINT 0
+          THROWIFNOT 32
+          SWAP
+          NEWC
+          STSLICE
+          XCHG3 s0, s1, s3
+          PUSHPOW2 8
+          DICTUSETGETB
+          NULLSWAPIFNOT
+          NIP
+          THROWIF 39
+          SWAP
+        }>
+      }>
+      XCHG s0, s14
+      NEWC
+      STSLICE
+      XCHG s1, s2
+      STDICT
+      STDICT
+      PUXC s12, s(-1)
+      STDICT
+      ENDC
+      XCHG s0, s12
+      PUSHPOW2 8
+      DICTUMIN
+      NULLSWAPIFNOT2
+      BLKDROP2 2, 1
+      IF:<{
+        PUXC s9, s4
+        PUSHINT 64
+        CALL:<{
+          NEWC
+          STSLICECONST x{42_}
+          XCHG s1, s3
+          STSLICE
+          PUSHINT 3576854235
+          UR 143
+          STU 64
+          ENDC
+          SWAP
+          PUSHINT 2
+          OR
+          SENDRAWMSG
+        }>
+      }>ELSE<{
+        POP s10
+        PUSHNULL
+        NEWC
+        STSLICECONST x{42_}
+        XCHG s1, s10
+        STSLICE
+        PUSHINT 3457702871
+        UR 143
+        XCHG s1, s4
+        STU 64
+        STSLICECONST x{00000000}
+        XCHG s1, s8
+        STDICT
+        ENDC
+        PUSHINT 64
+        SENDRAWMSG
+        PUSHNULL
+        PUSHINT 151
+        XCHG s0, s9
+        XCHG2 s8, s3
+      }>
+      SWAP
+      NEWC
+      STREF
+      STREF
+      XCHG s1, s9
+      STREF
+      STDICT
+      PUSHINT 149
+      PUSH s7
+      EQUAL
+      IF:<{
+        POP s5
+        POP s5
+        XCHG s0, s3
+        STSLICECONST x{2_}
+      }>ELSE<{
+        PUSHINT 150
+        XCHG2 s0, s7
+        EQUAL
+        IF:<{
+          XCHG s0, s5
+          STSLICECONST x{6_}
+          XCHG s1, s4
+          STSLICE
+        }>ELSE<{
+          POP s4
+          XCHG s0, s4
+          STSLICECONST x{A_}
+          XCHG s3, s4
+        }>
+      }>
+      XCHG s1, s2
+      STI 1
+      STI 1
+      SWAP
+      STGRAMS
+      SWAP
+      STGRAMS
+      SWAP
+      STGRAMS
+      ENDC
+      POP c4
+    }>
+    PUSHINT 139
+    PUSH s12
+    EQUAL
+    IFJMP:<{
+      XCHG s6, s8
+      BLKDROP 8
+      BLKDROP2 6, 3
+      POP s3
+      PUSHINT 151
+      XCHG2 s0, s3
+      EQUAL
+      THROWIFNOT 22
+      CTOS
+      LDMSGADDR
+      NIP
+      LDMSGADDR
+      NIP
+      LDMSGADDR
+      NIP
+      LDU 16
+      NIP
+      LDU 16
+      NIP
+      LDDICT
+      NIP
+      LDDICT
+      NIP
+      SDBEGINSQ x{2_}
+      IF:<{
+        PUSHINT 152
+      }>ELSE<{
+        SDBEGINSQ x{6_}
+        IF:<{
+          PUSHINT 153
+        }>ELSE<{
+          SDBEGINSQ x{A_}
+          IFNOTJMP:<{
+            THROW 63
+          }>
+          PUSHINT 154
+        }>
+      }>
+      SWAP
+      LDDICT
+      NIP
+      LDDICT
+      NIP
+      ENDS
+      PUSHINT 152
+      EQUAL
+      PUSHINT 2
+      PUSHINT 1
+      CONDSEL
+      STORAGEFEES
+      PUSHINT 11500
+      PUSHINT 0
+      GETGASFEE
+      ADD
+      PUSHINT 6500
+      PUSHINT 0
+      GETGASFEE
+      ADD
+      PUSHINT 21000
+      PUSHINT 0
+      GETGASFEE
+      ADD
+      SWAP
+      PUSHINT 50000000
+      MUL
+      ADD
+      INMSG_VALUE
+      LEQ
+      THROWIFNOT 25
+      CTOS
+      LDGRAMS
+      NIP
+      LDGRAMS
+      NIP
+      LDGRAMS
+      NIP
+      LDGRAMS
+      NIP
+      LDVARUINT32
+      LDVARUINT32
+      ENDS
+      INMSG_SRC
+      CALL:<{
+        PUSHINT 0
+        PUSHREF (FC5B2E9F921929F816F4BECFB64830E5702F3296C5D452288470EB799CC11D56)
+        MYADDR
+        PUSHINT 0
+        PUSHINT 0
+        NEWC
+        ROT
+        STVARUINT32
+        STSLICECONST x{00}
+        SWAP
+        STVARUINT32
+        STSLICECONST x{00}
+        ENDC
+        PUSHNULL
+        XCHG s0, s2
+        NEWC
+        STSLICE
+        XCHG s1, s5
+        STSLICE
+        STSLICECONST x{00}
+        XCHG s1, s4
+        STREF
+        XCHG s1, s3
+        STDICT
+        ENDC
+        PUSHINT 130
+        PUSHINT 8
+        MYADDR
+        XCHG s4, s5
+        PUSHINT 131
+      }>
+      PUSHINT 130
+      XCHG2 s0, s4
+      EQUAL
+      IF:<{
+        PUSHINT 131
+        PUSH s3
+        EQUAL
+        IF:<{
+          PUXC2 s1, s4, s3
+          2DUP
+          HASHCU
+          SWAP
+          HASHCU
+          2SWAP
+          CDEPTH
+          SWAP
+          CDEPTH
+          PUSH s4
+          LSHIFT 10
+          PUSHINT 33784224
+          ADD
+          NEWC
+          STU 32
+          STU 16
+          STU 16
+          STU 256
+          STU 256
+          PUSHINT 1
+          HASHEXT 0
+          NIP
+        }>ELSE<{
+          XCHG2 s4, s3
+          2DUP
+          HASHCU
+          SWAP
+          HASHCU
+          2SWAP
+          CDEPTH
+          SWAP
+          CDEPTH
+          NEWC
+          STSLICECONST x{020134}
+          STU 16
+          STU 16
+          STU 256
+          STU 256
+          PUSHINT 1
+          HASHEXT 0
+          XCHG s2, s3
+        }>
+      }>ELSE<{
+        POP s4
+        XCHG s0, s2
+        HASHCU
+      }>
+      PUSHINT 131
+      ROT
+      EQUAL
+      IF:<{
+        PUSHPOW2 8
+        PUSH s2
+        SUB
+        POW2
+        DEC
+        AND
+        PUSHPOW2 8
+        PUSH s2
+        SUB
+        XCHG s1, s3
+        PUSHINT 11
+        XCHG2 s0, s3
+        SDSUBSTR
+        NEWC
+        STSLICECONST x{9_}
+        XCHG s1, s4
+        STI 8
+        XCHG s1, s3
+        STSLICE
+        ROT
+        STUX
+      }>ELSE<{
+        BLKDROP2 2, 1
+        NEWC
+        STSLICECONST x{9_}
+        XCHG s1, s2
+        STI 8
+        STU 256
+      }>
+      PUSH s3
+      SDBEGINSQ x{A_}
+      NIP
+      IFNOT:<{
+        POP s3
+        INMSG_SRC
+        XCHG s0, s3
+      }>
+      NEWC
+      STSLICECONST x{25F19752}
+      XCHG s1, s5
+      STU 64
+      XCHG s1, s3
+      STSLICE
+      SWAP
+      STVARUINT32
+      SWAP
+      STVARUINT32
+      ENDC
+      NEWC
+      STSLICECONST x{42_}
+      XCHG s1, s2
+      STB
+      PUSHINT 1
+      UR 111
+      STREF
+      ENDC
+      PUSHINT 64
+      SENDRAWMSG
+    }>
+    PUSHINT 140
+    PUSH s12
+    EQUAL
+    IFJMP:<{
+      XCHG s8, s9
+      BLKDROP 9
+      POP s2
+      POP s5
+      POP s5
+      POP s5
+      PUSH s6
+      CALL:<{
+        PUSHINT 0
+        PUSHREF (FC5B2E9F921929F816F4BECFB64830E5702F3296C5D452288470EB799CC11D56)
+        MYADDR
+        PUSHINT 0
+        PUSHINT 0
+        NEWC
+        ROT
+        STVARUINT32
+        STSLICECONST x{00}
+        SWAP
+        STVARUINT32
+        STSLICECONST x{00}
+        ENDC
+        PUSHNULL
+        XCHG s0, s2
+        NEWC
+        STSLICE
+        XCHG s1, s5
+        STSLICE
+        STSLICECONST x{00}
+        XCHG s1, s4
+        STREF
+        XCHG s1, s3
+        STDICT
+        ENDC
+        PUSHINT 130
+        PUSHINT 8
+        MYADDR
+        XCHG s4, s5
+        PUSHINT 131
+      }>
+      NIP
+      INMSG_SRC
+      PUSHINT 130
+      XCHG2 s0, s4
+      EQUAL
+      IF:<{
+        PUSHINT 131
+        OVER
+        EQUAL
+        IF:<{
+          PUXC2 s1, s4, s3
+          2DUP
+          HASHCU
+          SWAP
+          HASHCU
+          2SWAP
+          CDEPTH
+          SWAP
+          CDEPTH
+          PUSH s4
+          LSHIFT 10
+          PUSHINT 33784224
+          ADD
+          NEWC
+          STU 32
+          STU 16
+          STU 16
+          STU 256
+          STU 256
+          PUSHINT 1
+          HASHEXT 0
+          NIP
+        }>ELSE<{
+          XCHG2 s4, s3
+          2DUP
+          HASHCU
+          SWAP
+          HASHCU
+          2SWAP
+          CDEPTH
+          SWAP
+          CDEPTH
+          NEWC
+          STSLICECONST x{020134}
+          STU 16
+          STU 16
+          STU 256
+          STU 256
+          PUSHINT 1
+          HASHEXT 0
+          XCHG s2, s3
+        }>
+      }>ELSE<{
+        POP s4
+        XCHG s0, s2
+        HASHCU
+      }>
+      PUSHINT 131
+      PUSH s4
+      EQUAL
+      IF:<{
+        PUSHPOW2 8
+        PUSH s3
+        SUB
+        POW2
+        DEC
+        AND
+      }>
+      SWAP
+      REWRITESTDADDR
+      PUSHINT 131
+      XCHG2 s0, s5
+      EQUAL
+      IF:<{
+        PUSHPOW2 8
+        XCHG2 s0, s3
+        SUB
+        POW2
+        DEC
+        XCHG s1, s3
+        AND
+        XCHG s0, s2
+      }>ELSE<{
+        POP s2
+      }>
+      XCHG s1, s2
+      EQUAL
+      XCHG s0, s2
+      EQUAL
+      AND
+      THROWIFNOT 23
+      XCHG s0, s3
+      CTOS
+      LDMSGADDR
+      NIP
+      LDDICT
+      LDDICT
+      LDDICT
+      ENDS
+      XCHG s3, s8
+      XCHG s4, s7
+      XCHG3 s6, s5, s4
+      XCHG s1, s3
+      PUSHINT 0
+      PUSHNULL
+      PUSHINT 0
+      ROT
+      XCHG s0, s3
+      PUSHINT 0
+      CALLDICT 19
+    }>
+    PUSHINT 141
+    PUSH s12
+    EQUAL
+    IFJMP:<{
+      POP s11
+      POP s12
+      POP s12
+      POP s12
+      POP s12
+      POP s12
+      PUSHINT 151
+      OVER
+      EQUAL
+      THROWIFNOT 22
+      PUSH s2
+      CTOS
+      LDMSGADDR
+      LDDICT
+      LDDICT
+      LDDICT
+      ENDS
+      INMSG_SRC
+      XCHG2 s0, s4
+      SDEQ
+      THROWIFNOT 23
+      PUSH s7
+      CTOS
+      LDMSGADDR
+      NIP
+      LDMSGADDR
+      NIP
+      LDMSGADDR
+      NIP
+      LDU 16
+      NIP
+      LDU 16
+      NIP
+      LDDICT
+      NIP
+      LDDICT
+      NIP
+      SDBEGINSQ x{2_}
+      IF:<{
+        PUSHINT 152
+      }>ELSE<{
+        SDBEGINSQ x{6_}
+        IF:<{
+          PUSHINT 153
+        }>ELSE<{
+          SDBEGINSQ x{A_}
+          IFNOTJMP:<{
+            THROW 63
+          }>
+          PUSHINT 154
+        }>
+      }>
+      SWAP
+      LDDICT
+      NIP
+      LDDICT
+      NIP
+      ENDS
+      PUSHINT 152
+      EQUAL
+      PUSHINT 2
+      PUSHINT 1
+      CONDSEL
+      STORAGEFEES
+      PUSHINT 22000
+      PUSHINT 0
+      GETGASFEE
+      ADD
+      SWAP
+      PUSHINT 50000000
+      MUL
+      ADD
+      INMSG_VALUE
+      LEQ
+      THROWIFNOT 25
+      XCHG s0, s6
+      CTOS
+      LDGRAMS
+      LDGRAMS
+      LDGRAMS
+      LDGRAMS
+      LDVARUINT32
+      LDVARUINT32
+      ENDS
+      PUSH s21
+      SDBEGINSQ x{A_}
+      NIP
+      IFNOT:<{
+        POP s21
+        INMSG_SRC
+        XCHG s0, s21
+      }>
+      PUSHINT 0
+      PUSHNULL
+      PUSHINT 0
+      PUSH s23
+      SDBEGINSQ x{A_}
+      NIP
+      IFNOT:<{
+        POP s23
+        INMSG_SRC
+        XCHG s0, s23
+      }>
+      XCHG s0, s10
+      XCHG s0, s17
+      XCHG s0, s10
+      PUSH s15
+      XCHG s0, s10
+      XCHG s0, s9
+      XCHG s8, s15
+      XCHG s0, s7
+      XCHG s0, s18
+      XCHG s0, s7
+      XCHG s0, s6
+      XCHG s5, s15
+      XCHG s0, s4
+      XCHG s0, s25
+      XCHG s0, s4
+      XCHG s0, s24
+      PUSHINT 0
+      CALLDICT 19
+      NEWC
+      STSLICECONST x{00}
+      XCHG2 s0, s7
+      STGRAMS
+      XCHG2 s0, s12
+      STGRAMS
+      ROT
+      STVARUINT32
+      XCHG2 s0, s11
+      STVARUINT32
+      ENDC
+      SWAP
+      NEWC
+      STREF
+      STREF
+      XCHG s1, s9
+      STREF
+      XCHG s1, s7
+      STDICT
+      PUSHINT 149
+      PUSH s7
+      EQUAL
+      IF:<{
+        POP s5
+        POP s5
+        XCHG s0, s3
+        STSLICECONST x{2_}
+      }>ELSE<{
+        PUSHINT 150
+        XCHG2 s0, s7
+        EQUAL
+        IF:<{
+          XCHG s0, s5
+          STSLICECONST x{6_}
+          XCHG s1, s4
+          STSLICE
+        }>ELSE<{
+          POP s4
+          XCHG s0, s4
+          STSLICECONST x{A_}
+          XCHG s3, s4
+        }>
+      }>
+      XCHG s1, s2
+      STI 1
+      STI 1
+      SWAP
+      STGRAMS
+      SWAP
+      STGRAMS
+      SWAP
+      STGRAMS
+      ENDC
+      POP c4
+    }>
+    PUSHINT 142
+    PUSH s12
+    EQUAL
+    IFJMP:<{
+      POP s11
+      POP s12
+      POP s12
+      POP s12
+      POP s12
+      POP s12
+      PUSHINT 151
+      OVER
+      EQUAL
+      THROWIFNOT 22
+      PUSH s4
+      CTOS
+      LDMSGADDR
+      NIP
+      LDMSGADDR
+      NIP
+      LDMSGADDR
+      LDU 16
+      NIP
+      LDU 16
+      NIP
+      LDDICT
+      NIP
+      LDDICT
+      NIP
+      SDBEGINSQ x{2_}
+      IF:<{
+        PUSHINT 152
+      }>ELSE<{
+        SDBEGINSQ x{6_}
+        IF:<{
+          PUSHINT 153
+        }>ELSE<{
+          SDBEGINSQ x{A_}
+          IFNOTJMP:<{
+            THROW 63
+          }>
+          PUSHINT 154
+        }>
+      }>
+      SWAP
+      LDDICT
+      NIP
+      LDDICT
+      NIP
+      ENDS
+      INMSG_SRC
+      ROT
+      SDEQ
+      THROWIFNOT 23
+      PUSHINT 152
+      EQUAL
+      PUSHINT 2
+      PUSHINT 1
+      CONDSEL
+      STORAGEFEES
+      PUSHINT 22000
+      PUSHINT 0
+      GETGASFEE
+      ADD
+      SWAP
+      PUSHINT 50000000
+      MUL
+      ADD
+      INMSG_VALUE
+      LEQ
+      THROWIFNOT 25
+      XCHG s0, s3
+      CTOS
+      LDGRAMS
+      LDGRAMS
+      LDGRAMS
+      LDGRAMS
+      LDVARUINT32
+      LDVARUINT32
+      ENDS
+      PUSH s7
+      CTOS
+      LDMSGADDR
+      NIP
+      LDDICT
+      LDDICT
+      LDDICT
+      ENDS
+      PUSH s21
+      SDBEGINSQ x{A_}
+      NIP
+      IFNOT:<{
+        POP s21
+        INMSG_SRC
+        XCHG s0, s21
+      }>
+      PUSHINT 0
+      PUSHNULL
+      PUSHINT 0
+      PUSH s23
+      SDBEGINSQ x{A_}
+      NIP
+      IFNOT:<{
+        POP s23
+        INMSG_SRC
+        XCHG s0, s23
+      }>
+      XCHG s0, s10
+      XCHG s0, s17
+      XCHG s0, s10
+      PUSH s15
+      XCHG s0, s10
+      XCHG s6, s9
+      XCHG s5, s8
+      XCHG s4, s7
+      XCHG s0, s6
+      XCHG s0, s5
+      XCHG s0, s4
+      XCHG s0, s25
+      XCHG s0, s4
+      XCHG s0, s24
+      PUSHINT 0
+      CALLDICT 19
+      NEWC
+      SWAP
+      STGRAMS
+      XCHG2 s0, s6
+      STGRAMS
+      STSLICECONST x{00}
+      XCHG2 s0, s11
+      STVARUINT32
+      XCHG2 s0, s11
+      STVARUINT32
+      ENDC
+      SWAP
+      NEWC
+      STREF
+      STREF
+      XCHG s1, s8
+      STREF
+      STDICT
+      PUSHINT 149
+      PUSH s8
+      EQUAL
+      IF:<{
+        POP s5
+        POP s6
+        XCHG s0, s3
+        STSLICECONST x{2_}
+      }>ELSE<{
+        PUSHINT 150
+        XCHG2 s0, s8
+        EQUAL
+        IF:<{
+          XCHG s0, s6
+          STSLICECONST x{6_}
+          XCHG s1, s4
+          STSLICE
+        }>ELSE<{
+          POP s4
+          XCHG s0, s5
+          STSLICECONST x{A_}
+          XCHG s3, s5
+        }>
+      }>
+      XCHG s1, s2
+      STI 1
+      STI 1
+      SWAP
+      STGRAMS
+      ROT
+      STGRAMS
+      SWAP
+      STGRAMS
+      ENDC
+      POP c4
+    }>
+    PUSHINT 143
+    PUSH s12
+    EQUAL
+    IFJMP:<{
+      POP s11
+      POP s15
+      POP s15
+      PUSHINT 151
+      PUSH s4
+      EQUAL
+      THROWIFNOT 22
+      XCPU s4, s14
+      CALL:<{
+        OVER
+        PUSHINT 2
+        DICTUMIN
+        NULLSWAPIFNOT2
+        WHILE:<{
+        }>DO<{
+          PUXC s0, s1
+          LDU 40
+          LDGRAMS
+          LDVARUINT32
+          LDU 40
+          ENDS
+          PUSH s6
+          CALL:<{
+            NOW
+            PUSH s2
+            LEQ
+            IFJMP:<{
+              DROP
+            }>
+            DUP
+            EQINT 0
+            IFJMP:<{
+              2DROP
+              NOW
+            }>
+            NOW
+            ROT
+            SUB
+            PUSH s4
+            MIN
+            PUSH s4
+            GTINT 0
+            IF:<{
+              PUSH3 s0, s3, s4
+              MULDIV
+              PUSH s4
+              MIN
+            }>ELSE<{
+              PUSHINT 0
+            }>
+            XCHG s0, s5
+            SUBR
+            XCPU s3, s4
+            SUB
+            XCHG2 s4, s4
+            LSHIFT#DIV 120
+            ADD
+            XCHG s1, s2
+            NOW
+          }>
+          XCHG s0, s3
+          NEWC
+          STU 40
+          ROT
+          STGRAMS
+          SWAP
+          STVARUINT32
+          STU 40
+          XCHG3 s0, s0, s4
+          PUSHINT 2
+          DICTUSETB
+          XCPU s2, s2
+          PUSHINT 2
+          DICTUGETNEXT
+          NULLSWAPIFNOT2
+        }>
+        BLKDROP 3
+      }>
+      XCHG s0, s7
+      NEWC
+      STREF
+      PUSH s6
+      STREFR
+      XCHG s1, s5
+      STREF
+      PUXC s6, s(-1)
+      STDICT
+      PUSHINT 149
+      PUSH s3
+      EQUAL
+      IF:<{
+        BLKDROP2 2, 1
+        STSLICECONST x{2_}
+      }>ELSE<{
+        PUSHINT 150
+        XCHG2 s0, s3
+        EQUAL
+        IF:<{
+          SWAP
+          STSLICECONST x{6_}
+          STSLICE
+        }>ELSE<{
+          DROP
+          STSLICECONST x{A_}
+        }>
+      }>
+      XCHG s1, s2
+      STI 1
+      STI 1
+      XCHG2 s0, s9
+      STGRAMS
+      XCHG2 s0, s7
+      STGRAMS
+      SWAP
+      STGRAMS
+      ENDC
+      POP c4
+      XCHG s0, s6
+      CTOS
+      LDMSGADDR
+      LDGRAMS
+      LDDICT
+      LDI 1
+      LDMSGADDR
+      ENDS
+      INMSG_SRC
+      CALL:<{
+        PUSH s5
+        SDBEGINSQ x{A_}
+        NIP
+        IFNOT:<{
+          POP s5
+          PUSH s4
+        }>
+        OVER
+        SDBEGINSQ x{A_}
+        NIP
+        IF:<{
+          DROP
+        }>ELSE<{
+          NIP
+        }>
+      }>
+      STORAGEFEES
+      INMSG_FWDFEE
+      PUSHINT 0
+      GETORIGINALFWDFEE
+      LSHIFT 2
+      ADD
+      PUSHINT 25000
+      PUSHINT 0
+      GETGASFEE
+      ADD
+      PUSHINT 20000
+      PUSHINT 0
+      GETGASFEE
+      ADD
+      PUSHINT 29000
+      PUSHINT 0
+      GETGASFEE
+      ADD
+      PUSHINT 50000000
+      PUSH s5
+      ADD
+      LSHIFT 1
+      ADD
+      INMSG_VALUE
+      LEQ
+      THROWIFNOT 25
+      XCHG s0, s9
+      CTOS
+      LDGRAMS
+      NIP
+      LDGRAMS
+      NIP
+      LDGRAMS
+      NIP
+      LDGRAMS
+      NIP
+      LDVARUINT32
+      LDVARUINT32
+      ENDS
+      INMSG_SRC
+      CALL:<{
+        PUSHINT 0
+        PUSHREF (FC5B2E9F921929F816F4BECFB64830E5702F3296C5D452288470EB799CC11D56)
+        MYADDR
+        PUSHINT 0
+        PUSHINT 0
+        NEWC
+        ROT
+        STVARUINT32
+        STSLICECONST x{00}
+        SWAP
+        STVARUINT32
+        STSLICECONST x{00}
+        ENDC
+        PUSHNULL
+        XCHG s0, s2
+        NEWC
+        STSLICE
+        XCHG s1, s5
+        STSLICE
+        STSLICECONST x{00}
+        XCHG s1, s4
+        STREF
+        XCHG s1, s3
+        STDICT
+        ENDC
+        PUSHINT 130
+        PUSHINT 8
+        MYADDR
+        XCHG s4, s5
+        PUSHINT 131
+      }>
+      PUSHINT 130
+      XCHG2 s0, s4
+      EQUAL
+      IF:<{
+        PUSHINT 131
+        PUSH s3
+        EQUAL
+        IF:<{
+          PUXC2 s1, s4, s3
+          2DUP
+          HASHCU
+          SWAP
+          HASHCU
+          2SWAP
+          CDEPTH
+          SWAP
+          CDEPTH
+          PUSH s4
+          LSHIFT 10
+          PUSHINT 33784224
+          ADD
+          NEWC
+          STU 32
+          STU 16
+          STU 16
+          STU 256
+          STU 256
+          PUSHINT 1
+          HASHEXT 0
+          NIP
+        }>ELSE<{
+          XCHG2 s4, s3
+          2DUP
+          HASHCU
+          SWAP
+          HASHCU
+          2SWAP
+          CDEPTH
+          SWAP
+          CDEPTH
+          NEWC
+          STSLICECONST x{020134}
+          STU 16
+          STU 16
+          STU 256
+          STU 256
+          PUSHINT 1
+          HASHEXT 0
+          XCHG s2, s3
+        }>
+      }>ELSE<{
+        POP s4
+        XCHG s0, s2
+        HASHCU
+      }>
+      PUSHINT 131
+      ROT
+      EQUAL
+      IF:<{
+        PUSHPOW2 8
+        PUSH s2
+        SUB
+        POW2
+        DEC
+        AND
+        PUSHPOW2 8
+        PUSH s2
+        SUB
+        XCHG s1, s3
+        PUSHINT 11
+        XCHG2 s0, s3
+        SDSUBSTR
+        NEWC
+        STSLICECONST x{9_}
+        XCHG s1, s4
+        STI 8
+        XCHG s1, s3
+        STSLICE
+        ROT
+        STUX
+      }>ELSE<{
+        BLKDROP2 2, 1
+        NEWC
+        STSLICECONST x{9_}
+        XCHG s1, s2
+        STI 8
+        STU 256
+      }>
+      XCHG s0, s6
+      NEWC
+      STSLICE
+      XCHG2 s0, s5
+      STGRAMS
+      XCHG s1, s3
+      STDICT
+      STI 1
+      XCHG s1, s8
+      STSLICE
+      ENDC
+      NEWC
+      STSLICECONST x{BC1531A9}
+      XCHG s1, s6
+      STU 64
+      XCHG2 s0, s4
+      STGRAMS
+      ROT
+      STGRAMS
+      XCHG2 s0, s6
+      STGRAMS
+      XCHG2 s0, s4
+      STVARUINT32
+      XCHG2 s0, s3
+      STVARUINT32
+      STDICT
+      XCHG s1, s3
+      STI 1
+      XCHG s1, s2
+      STREF
+      ENDC
+      NEWC
+      STSLICECONST x{42_}
+      XCHG s1, s2
+      STB
+      PUSHINT 1
+      UR 111
+      STREF
+      ENDC
+      PUSHINT 64
+      SENDRAWMSG
+    }>
+    PUSHINT 144
+    PUSH s12
+    EQUAL
+    IFJMP:<{
+      POP s11
+      PUSH s12
+      CALL:<{
+        PUSHINT 0
+        PUSHREF (FC5B2E9F921929F816F4BECFB64830E5702F3296C5D452288470EB799CC11D56)
+        MYADDR
+        PUSHINT 0
+        PUSHINT 0
+        NEWC
+        ROT
+        STVARUINT32
+        STSLICECONST x{00}
+        SWAP
+        STVARUINT32
+        STSLICECONST x{00}
+        ENDC
+        PUSHNULL
+        XCHG s0, s2
+        NEWC
+        STSLICE
+        XCHG s1, s5
+        STSLICE
+        STSLICECONST x{00}
+        XCHG s1, s4
+        STREF
+        XCHG s1, s3
+        STDICT
+        ENDC
+        PUSHINT 130
+        PUSHINT 8
+        MYADDR
+        XCHG s4, s5
+        PUSHINT 131
+      }>
+      NIP
+      INMSG_SRC
+      PUSHINT 130
+      XCHG2 s0, s4
+      EQUAL
+      IF:<{
+        PUSHINT 131
+        OVER
+        EQUAL
+        IF:<{
+          PUXC2 s1, s4, s3
+          2DUP
+          HASHCU
+          SWAP
+          HASHCU
+          2SWAP
+          CDEPTH
+          SWAP
+          CDEPTH
+          PUSH s4
+          LSHIFT 10
+          PUSHINT 33784224
+          ADD
+          NEWC
+          STU 32
+          STU 16
+          STU 16
+          STU 256
+          STU 256
+          PUSHINT 1
+          HASHEXT 0
+          NIP
+        }>ELSE<{
+          XCHG2 s4, s3
+          2DUP
+          HASHCU
+          SWAP
+          HASHCU
+          2SWAP
+          CDEPTH
+          SWAP
+          CDEPTH
+          NEWC
+          STSLICECONST x{020134}
+          STU 16
+          STU 16
+          STU 256
+          STU 256
+          PUSHINT 1
+          HASHEXT 0
+          XCHG s2, s3
+        }>
+      }>ELSE<{
+        POP s4
+        XCHG s0, s2
+        HASHCU
+      }>
+      PUSHINT 131
+      PUSH s4
+      EQUAL
+      IF:<{
+        PUSHPOW2 8
+        PUSH s3
+        SUB
+        POW2
+        DEC
+        AND
+      }>
+      SWAP
+      REWRITESTDADDR
+      PUSHINT 131
+      XCHG2 s0, s5
+      EQUAL
+      IF:<{
+        PUSHPOW2 8
+        XCHG2 s0, s3
+        SUB
+        POW2
+        DEC
+        XCHG s1, s3
+        AND
+        XCHG s0, s2
+      }>ELSE<{
+        POP s2
+      }>
+      XCHG s1, s2
+      EQUAL
+      XCHG s0, s2
+      EQUAL
+      AND
+      THROWIFNOT 23
+      PUSH3 s0, s15, s1
+      MULDIV
+      PUSH s11
+      PUSH s17
+      PUSH s4
+      MULDIV
+      PUXC s1, s13
+      GEQ
+      IF:<{
+        PUXC s12, s(-1)
+        XCHG s0, s20
+        GEQ
+        NEQINT 0
+      }>ELSE<{
+        POP s19
+        PUSHINT 0
+      }>
+      THROWIFNOT 30
+      PUSH s18
+      SUB
+      XCPU s10, s11
+      SUB
+      XCPU s1, s15
+      SUB
+      PUSH s9
+      NEWC
+      STREF
+      PUSH s9
+      STREFR
+      PUSH s8
+      STREFR
+      XCHG s1, s7
+      STDICT
+      PUSHINT 149
+      PUSH s6
+      EQUAL
+      IF:<{
+        POP s4
+        POP s4
+        XCHG s0, s2
+        STSLICECONST x{2_}
+      }>ELSE<{
+        PUSHINT 150
+        XCHG2 s0, s6
+        EQUAL
+        IF:<{
+          XCHG s0, s4
+          STSLICECONST x{6_}
+          XCHG s1, s3
+          STSLICE
+        }>ELSE<{
+          POP s3
+          XCHG s0, s3
+          STSLICECONST x{A_}
+          XCHG s2, s3
+        }>
+      }>
+      STI 1
+      STI 1
+      PUSH s2
+      STGRAMS
+      PUSH s6
+      STGRAMS
+      OVER
+      STGRAMS
+      ENDC
+      POP c4
+      XCHG s0, s12
+      CTOS
+      LDMSGADDR
+      LDGRAMS
+      LDDICT
+      LDI 1
+      LDMSGADDR
+      ENDS
+      NEWC
+      XCHG2 s0, s10
+      STGRAMS
+      SWAP
+      XCHG s0, s16
+      STGRAMS
+      XCHG2 s0, s4
+      STGRAMS
+      XCHG s1, s5
+      STREF
+      ENDC
+      PUSH s14
+      XCHG s3, s12
+      PUXC2 s8, s2, s(-1)
+      XCPUXC s10, s10, s(-1)
+      CALLDICT 24
+      DROP
+      CTOS
+      LDMSGADDR
+      NIP
+      LDDICT
+      LDDICT
+      LDDICT
+      ENDS
+      XCHG2 s13, s9
+      ADD
+      XCHG2 s5, s7
+      ADD
+      XCHG s9, s11
+      XCHG s2, s10
+      XCHG s4, s9
+      XCHG s4, s8
+      XCHG s0, s5
+      XCHG3 s4, s4, s4
+      XCHG s0, s3
+      PUSHINT 0
+      CALLDICT 19
+    }>
+    POP s15
+    POP s15
+    POP s15
+    PUSHINT 145
+    PUSH s9
+    EQUAL
+    IFJMP:<{
+      POP s5
+      POP s7
+      STORAGEFEES
+      PUSHINT 4
+      RAWRESERVE
+      INMSG_SRC
+      XCHG2 s9, s6
+      PUSHNULL
+      CONDSEL
+      XCHG2 s7, s4
+      PUSHNULL
+      CONDSEL
+      XCHG s0, s12
+      IF:<{
+        PUSHINT 155
+      }>ELSE<{
+        DROP
+        PUSHNULL
+        PUSHINT 0
+      }>
+      XCHG s0, s13
+      IF:<{
+        MYCODE
+        HASHCU
+      }>ELSE<{
+        PUSHNULL
+      }>
+      NEWC
+      STSLICECONST x{870A9579}
+      XCHG s1, s9
+      STU 64
+      PUSHINT 149
+      PUSH s7
+      EQUAL
+      IF:<{
+        POP s6
+        POP s6
+        XCHG s0, s4
+        STSLICECONST x{2_}
+      }>ELSE<{
+        PUSHINT 150
+        XCHG2 s0, s7
+        EQUAL
+        IF:<{
+          XCHG s0, s5
+          STSLICECONST x{6_}
+          XCHG s1, s6
+          STSLICE
+        }>ELSE<{
+          POP s6
+          XCHG s0, s4
+          STSLICECONST x{A_}
+          XCHG s4, s5
+        }>
+        XCHG s4, s5
+      }>
+      XCHG s1, s3
+      STI 1
+      XCHG s1, s3
+      STI 1
+      XCHG2 s0, s7
+      STGRAMS
+      XCHG2 s0, s5
+      STGRAMS
+      XCHG2 s0, s3
+      STGRAMS
+      XCHG s1, s4
+      STDICT
+      XCHG s1, s4
+      STDICT
+      XCHG s0, s4
+      EQINT 0
+      IF:<{
+        POP s2
+        XCHG s0, s2
+        STSLICECONST x{4_}
+      }>ELSE<{
+        XCHG s0, s3
+        STSLICECONST x{C_}
+        XCHG s1, s2
+        STDICT
+        XCHG s1, s2
+      }>
+      PUSH s2
+      ISNULL
+      IF:<{
+        BLKDROP2 1, 2
+        STSLICECONST x{4_}
+      }>ELSE<{
+        STSLICECONST x{C_}
+        XCHG s1, s2
+        STU 256
+      }>
+      ENDC
+      NEWC
+      STSLICECONST x{42_}
+      XCHG s1, s2
+      STSLICE
+      PUSHINT 1
+      UR 111
+      STREF
+      ENDC
+      PUSHPOW2 7
+      SENDRAWMSG
+    }>
+    PUSHINT 146
+    PUSH s9
+    EQUAL
+    IFJMP:<{
+      POP s8
+      POP s9
+      POP s9
+      PUSHINT 151
+      OVER
+      EQUAL
+      THROWIFNOT 22
+      STORAGEFEES
+      INMSG_FWDFEE
+      PUSHINT 0
+      GETORIGINALFWDFEE
+      LSHIFT 2
+      ADD
+      PUSHINT 18500
+      PUSHINT 0
+      GETGASFEE
+      ADD
+      PUSHINT 10000
+      PUSHINT 0
+      GETGASFEE
+      ADD
+      PUSHINT 19000
+      PUSHINT 0
+      GETGASFEE
+      ADD
+      PUSHINT 50000000
+      ADD
+      INMSG_VALUE
+      LEQ
+      THROWIFNOT 25
+      PUSH2 s13, s1
+      PUSHINT 2
+      DICTUGET
+      THROWIFNOT 46
+      LDU 40
+      LDGRAMS
+      LDVARUINT32
+      LDU 40
+      ENDS
+      PUSH s15
+      CALL:<{
+        NOW
+        PUSH s2
+        LEQ
+        IFJMP:<{
+          DROP
+        }>
+        DUP
+        EQINT 0
+        IFJMP:<{
+          2DROP
+          NOW
+        }>
+        NOW
+        ROT
+        SUB
+        PUSH s4
+        MIN
+        PUSH s4
+        GTINT 0
+        IF:<{
+          PUSH3 s0, s3, s4
+          MULDIV
+          PUSH s4
+          MIN
+        }>ELSE<{
+          PUSHINT 0
+        }>
+        XCHG s0, s5
+        SUBR
+        XCPU s3, s4
+        SUB
+        XCHG2 s4, s4
+        LSHIFT#DIV 120
+        ADD
+        XCHG s1, s2
+        NOW
+      }>
+      PUSH s3
+      NEWC
+      STU 40
+      PUSH s3
+      STGRAMS
+      PUSH s2
+      STVARUINT32
+      OVER
+      UR 40
+      SWAP
+      PUSH s18
+      XCHG2 s0, s7
+      PUSHINT 2
+      DICTUSETB
+      XCHG s0, s8
+      NEWC
+      STREF
+      XCHG s1, s7
+      STREF
+      XCHG s1, s5
+      STREF
+      XCHG s1, s6
+      STDICT
+      PUSHINT 149
+      PUSH s2
+      EQUAL
+      IF:<{
+        NIP
+        POP s8
+        XCHG s0, s7
+        STSLICECONST x{2_}
+      }>ELSE<{
+        PUSHINT 150
+        ROT
+        EQUAL
+        IF:<{
+          STSLICECONST x{6_}
+          XCHG s1, s8
+          STSLICE
+        }>ELSE<{
+          POP s8
+          XCHG s0, s7
+          STSLICECONST x{A_}
+        }>
+      }>
+      XCHG s1, s6
+      STI 1
+      XCHG s1, s3
+      STI 1
+      XCHG2 s0, s8
+      STGRAMS
+      XCHG2 s0, s6
+      STGRAMS
+      XCHG2 s0, s4
+      STGRAMS
+      ENDC
+      POP c4
+      STORAGEFEES
+      PUSHINT 4
+      RAWRESERVE
+      INMSG_SRC
+      CALL:<{
+        PUSHINT 0
+        PUSHREF (FC5B2E9F921929F816F4BECFB64830E5702F3296C5D452288470EB799CC11D56)
+        MYADDR
+        PUSHINT 0
+        PUSHINT 0
+        NEWC
+        ROT
+        STVARUINT32
+        STSLICECONST x{00}
+        SWAP
+        STVARUINT32
+        STSLICECONST x{00}
+        ENDC
+        PUSHNULL
+        XCHG s0, s2
+        NEWC
+        STSLICE
+        XCHG s1, s5
+        STSLICE
+        STSLICECONST x{00}
+        XCHG s1, s4
+        STREF
+        XCHG s1, s3
+        STDICT
+        ENDC
+        PUSHINT 130
+        PUSHINT 8
+        MYADDR
+        XCHG s4, s5
+        PUSHINT 131
+      }>
+      PUSHINT 130
+      XCHG2 s0, s4
+      EQUAL
+      IF:<{
+        PUSHINT 131
+        PUSH s3
+        EQUAL
+        IF:<{
+          PUXC2 s1, s4, s3
+          2DUP
+          HASHCU
+          SWAP
+          HASHCU
+          2SWAP
+          CDEPTH
+          SWAP
+          CDEPTH
+          PUSH s4
+          LSHIFT 10
+          PUSHINT 33784224
+          ADD
+          NEWC
+          STU 32
+          STU 16
+          STU 16
+          STU 256
+          STU 256
+          PUSHINT 1
+          HASHEXT 0
+          NIP
+        }>ELSE<{
+          XCHG2 s4, s3
+          2DUP
+          HASHCU
+          SWAP
+          HASHCU
+          2SWAP
+          CDEPTH
+          SWAP
+          CDEPTH
+          NEWC
+          STSLICECONST x{020134}
+          STU 16
+          STU 16
+          STU 256
+          STU 256
+          PUSHINT 1
+          HASHEXT 0
+          XCHG s2, s3
+        }>
+      }>ELSE<{
+        POP s4
+        XCHG s0, s2
+        HASHCU
+      }>
+      PUSHINT 131
+      ROT
+      EQUAL
+      IF:<{
+        PUSHPOW2 8
+        PUSH s2
+        SUB
+        POW2
+        DEC
+        AND
+        PUSHPOW2 8
+        PUSH s2
+        SUB
+        XCHG s1, s3
+        PUSHINT 11
+        XCHG2 s0, s3
+        SDSUBSTR
+        NEWC
+        STSLICECONST x{9_}
+        XCHG s1, s4
+        STI 8
+        XCHG s1, s3
+        STSLICE
+        ROT
+        STUX
+      }>ELSE<{
+        BLKDROP2 2, 1
+        NEWC
+        STSLICECONST x{9_}
+        XCHG s1, s2
+        STI 8
+        STU 256
+      }>
+      PUSH s6
+      PUSHREFSLICE (A3FBB2B6DF19CEAA089D2794A26845822A2284D59B277469D167FFC19D00E44B)
+      SDBEGINSXQ
+      NIP
+      IFNOT:<{
+        POP s6
+        INMSG_SRC
+        XCHG s0, s6
+      }>
+      NEWC
+      STSLICECONST x{2E0CCCBA}
+      XCHG s1, s4
+      STU 64
+      XCHG s1, s7
+      STU 2
+      XCHG s1, s4
+      STU 40
+      XCHG2 s0, s5
+      STGRAMS
+      SWAP
+      STVARUINT32
+      STU 40
+      STSLICE
+      ENDC
+      NEWC
+      STSLICECONST x{42_}
+      XCHG s1, s2
+      STB
+      PUSHINT 1
+      UR 111
+      STREF
+      ENDC
+      PUSHPOW2 7
+      SENDRAWMSG
+    }>
+    XCHG s5, s6
+    BLKDROP 6
+    POP s6
+    POP s6
+    POP s6
+    PUSHINT 147
+    XCHG2 s0, s6
+    EQUAL
+    IFJMP:<{
+      PUSH s6
+      CALL:<{
+        PUSHINT 0
+        PUSHREF (FC5B2E9F921929F816F4BECFB64830E5702F3296C5D452288470EB799CC11D56)
+        MYADDR
+        PUSHINT 0
+        PUSHINT 0
+        NEWC
+        ROT
+        STVARUINT32
+        STSLICECONST x{00}
+        SWAP
+        STVARUINT32
+        STSLICECONST x{00}
+        ENDC
+        PUSHNULL
+        XCHG s0, s2
+        NEWC
+        STSLICE
+        XCHG s1, s5
+        STSLICE
+        STSLICECONST x{00}
+        XCHG s1, s4
+        STREF
+        XCHG s1, s3
+        STDICT
+        ENDC
+        PUSHINT 130
+        PUSHINT 8
+        MYADDR
+        XCHG s4, s5
+        PUSHINT 131
+      }>
+      NIP
+      INMSG_SRC
+      PUSHINT 130
+      XCHG2 s0, s4
+      EQUAL
+      IF:<{
+        PUSHINT 131
+        OVER
+        EQUAL
+        IF:<{
+          PUXC2 s1, s4, s3
+          2DUP
+          HASHCU
+          SWAP
+          HASHCU
+          2SWAP
+          CDEPTH
+          SWAP
+          CDEPTH
+          PUSH s4
+          LSHIFT 10
+          PUSHINT 33784224
+          ADD
+          NEWC
+          STU 32
+          STU 16
+          STU 16
+          STU 256
+          STU 256
+          PUSHINT 1
+          HASHEXT 0
+          NIP
+        }>ELSE<{
+          XCHG2 s4, s3
+          2DUP
+          HASHCU
+          SWAP
+          HASHCU
+          2SWAP
+          CDEPTH
+          SWAP
+          CDEPTH
+          NEWC
+          STSLICECONST x{020134}
+          STU 16
+          STU 16
+          STU 256
+          STU 256
+          PUSHINT 1
+          HASHEXT 0
+          XCHG s2, s3
+        }>
+      }>ELSE<{
+        POP s4
+        XCHG s0, s2
+        HASHCU
+      }>
+      PUSHINT 131
+      PUSH s4
+      EQUAL
+      IF:<{
+        PUSHPOW2 8
+        PUSH s3
+        SUB
+        POW2
+        DEC
+        AND
+      }>
+      SWAP
+      REWRITESTDADDR
+      PUSHINT 131
+      XCHG2 s0, s5
+      EQUAL
+      IF:<{
+        PUSHPOW2 8
+        XCHG2 s0, s3
+        SUB
+        POW2
+        DEC
+        XCHG s1, s3
+        AND
+        XCHG s0, s2
+      }>ELSE<{
+        POP s2
+      }>
+      XCHG s1, s2
+      EQUAL
+      XCHG s0, s2
+      EQUAL
+      AND
+      THROWIFNOT 23
+      XCHG s0, s3
+      CTOS
+      LDMSGADDR
+      NIP
+      LDMSGADDR
+      NIP
+      LDMSGADDR
+      NIP
+      LDU 16
+      NIP
+      LDU 16
+      NIP
+      LDDICT
+      NIP
+      LDDICT
+      NIP
+      SDBEGINSQ x{2_}
+      IFNOT:<{
+        SDBEGINSQ x{6_}
+        IFNOT:<{
+          SDBEGINSQ x{A_}
+          IFNOTJMP:<{
+            THROW 63
+          }>
+        }>
+      }>
+      LDDICT
+      NIP
+      LDDICT
+      ENDS
+      XCHG s1, s4
+      PUSHINT 2
+      DICTUGET
+      THROWIFNOT 42
+      LDMSGADDR
+      LDU 40
+      NIP
+      ENDS
+      SWAP
+      CTOS
+      LDMSGADDR
+      NIP
+      LDDICT
+      LDDICT
+      LDDICT
+      ENDS
+      BALANCE
+      INDEX 0
+      STORAGEFEES
+      ADD
+      INCOMINGVALUE
+      INDEX 0
+      SUB
+      BLKSWAP 3, 1
+      PUSH s4
+      CALL:<{
+        BLKDROP2 2, 1
+        DUP
+        SDBEGINSQ x{A_}
+        NIP
+        IFNOTJMP:<{
+          2DROP
+          PUSHSLICE x{2_}
+        }>
+        REWRITESTDADDR
+        SWAP
+        EQINT 0
+        THROWIFNOT 32
+        SWAP
+        PUSHPOW2 8
+        DICTUGET
+        NULLSWAPIFNOT
+        THROWIFNOT 40
+        LDMSGADDR
+        ENDS
+      }>
+      PUSHINT 0
+      PUSHNULL
+      PUSHINT 0
+      PUSH3 s8, s7, s2
+      XCHG s8, s9
+      XCHG s6, s8
+      XCHG s6, s7
+      XCHG s6, s12
+      CALL:<{
+        PUSH s9
+        SDBEGINSQ x{2_}
+        NIP
+        IFJMP:<{
+          POP s8
+          POP s8
+          2DROP
+          PUXC s3, s1
+          ADD
+          NEWC
+          STSLICECONST x{42_}
+          XCHG s1, s3
+          STSLICE
+          ROT
+          STGRAMS
+          PUSHINT 840354313
+          UR 139
+          XCHG s1, s4
+          STU 64
+          OVER
+          STGRAMS
+          XCHG s1, s2
+          STI 32
+          XCHG s1, s2
+          STDICT
+          ENDC
+          PUSHINT 17
+          SENDMSG
+        }>
+        XCHG s0, s9
+        SDBEGINSQ x{A_}
+        NIP
+        IFJMP:<{
+          PUSHSLICE x{}
+          PUSHINT 4
+          PUSH s5
+          ISNULL
+          NOT
+          IF:<{
+            PUSHINT -1
+          }>ELSE<{
+            PUSH s4
+            NEQINT 0
+          }>
+          IF:<{
+            XCHG s0, s4
+            IF:<{
+              DROP
+              POP s2
+              NEWC
+              STSLICECONST x{E8DB4696}
+              XCHG s1, s8
+              STI 32
+              XCHG s1, s2
+              STDICT
+              ENDC
+              PUSHINT 3
+            }>ELSE<{
+              POP s9
+              PUSH s3
+              ISNULL
+              IF:<{
+                POP s3
+              }>ELSE<{
+                POP s2
+                POP s7
+                XCHG2 s0, s6
+                PUSHINT 3
+                SWAP
+              }>
+              XCHG2 s7, s7
+            }>
+            XCHG3 s1, s0, s7
+          }>ELSE<{
+            XCHG s2, s10
+            POP s4
+            POP s4
+            DROP
+          }>
+          PUSHINT 50000000
+          PUSH s4
+          ADD
+          PUSHNULL
+          NEWC
+          STSLICECONST x{0F8A7EA5}
+          XCHG s1, s10
+          STU 64
+          XCHG2 s0, s7
+          STGRAMS
+          XCHG s1, s5
+          STSLICE
+          XCHG s1, s4
+          STSLICE
+          XCHG s1, s6
+          STDICT
+          SWAP
+          STGRAMS
+          SWAP
+          EQINT 3
+          IF:<{
+            STSLICECONST x{C_}
+            XCHG s1, s3
+            STREF
+          }>ELSE<{
+            STSLICECONST x{4_}
+            XCHG s1, s3
+            STSLICE
+          }>
+          ENDC
+          NEWC
+          STSLICECONST x{42_}
+          XCHG s1, s2
+          STSLICE
+          ROT
+          STGRAMS
+          PUSHINT 1
+          UR 107
+          STREF
+          ENDC
+          PUSHINT 0
+          SWAP
+          PUSHINT 17
+          SENDMSG
+        }>
+        THROW 31
+      }>
+      SUBR
+      XCHG s1, s3
+      ADD
+      PUSHINT 2
+      RAWRESERVE
+      SWAP
+      PUSHPOW2 7
+      CALL:<{
+        NEWC
+        STSLICECONST x{42_}
+        XCHG s1, s3
+        STSLICE
+        PUSHINT 3576854235
+        UR 143
+        STU 64
+        ENDC
+        SWAP
+        PUSHINT 2
+        OR
+        SENDRAWMSG
+      }>
+    }>
+    XCHG s2, s4
+    BLKDROP 4
+    CTOS
+    LDMSGADDR
+    LDDICT
+    NIP
+    LDDICT
+    NIP
+    LDDICT
+    NIP
+    ENDS
+    INMSG_SRC
+    SDEQ
+    THROWIFNOT 23
+    SETCODE
+    INMSG_SRC
+    SWAP
+    PUSHPOW2 7
+    CALL:<{
+      NEWC
+      STSLICECONST x{42_}
+      XCHG s1, s3
+      STSLICE
+      PUSHINT 3576854235
+      UR 143
+      STU 64
+      ENDC
+      SWAP
+      PUSHINT 2
+      OR
+      SENDRAWMSG
+    }>
+  }>
+  19 => <{
+    BALANCE
+    INDEX 0
+    STORAGEFEES
+    ADD
+    INCOMINGVALUE
+    INDEX 0
+    SUB
+    XCHG s0, s12
+    CTOS
+    LDMSGADDR
+    LDMSGADDR
+    DROP
+    PUSH s9
+    GTINT 0
+    IF:<{
+      PUSH3 s12, s11, s10
+      PUSH s4
+      CALL:<{
+        BLKDROP2 2, 1
+        DUP
+        SDBEGINSQ x{A_}
+        NIP
+        IFNOTJMP:<{
+          2DROP
+          PUSHSLICE x{2_}
+        }>
+        REWRITESTDADDR
+        SWAP
+        EQINT 0
+        THROWIFNOT 32
+        SWAP
+        PUSHPOW2 8
+        DICTUGET
+        NULLSWAPIFNOT
+        THROWIFNOT 40
+        LDMSGADDR
+        ENDS
+      }>
+      PUSH3 s8, s7, s6
+      PUSH2 s8, s7
+      PUSH s20
+      XCHG s6, s7
+      XCHG s0, s6
+      XCHG s0, s16
+      XCHG s0, s6
+      PUSHINT 0
+      CALL:<{
+        PUSH s9
+        SDBEGINSQ x{2_}
+        NIP
+        IFJMP:<{
+          POP s8
+          POP s8
+          2DROP
+          PUXC s3, s1
+          ADD
+          NEWC
+          STSLICECONST x{42_}
+          XCHG s1, s3
+          STSLICE
+          ROT
+          STGRAMS
+          PUSHINT 840354313
+          UR 139
+          XCHG s1, s4
+          STU 64
+          OVER
+          STGRAMS
+          XCHG s1, s2
+          STI 32
+          XCHG s1, s2
+          STDICT
+          ENDC
+          PUSHINT 17
+          SENDMSG
+        }>
+        XCHG s0, s9
+        SDBEGINSQ x{A_}
+        NIP
+        IFJMP:<{
+          PUSHSLICE x{}
+          PUSHINT 4
+          PUSH s5
+          ISNULL
+          NOT
+          IF:<{
+            PUSHINT -1
+          }>ELSE<{
+            PUSH s4
+            NEQINT 0
+          }>
+          IF:<{
+            XCHG s0, s4
+            IF:<{
+              DROP
+              POP s2
+              NEWC
+              STSLICECONST x{E8DB4696}
+              XCHG s1, s8
+              STI 32
+              XCHG s1, s2
+              STDICT
+              ENDC
+              PUSHINT 3
+            }>ELSE<{
+              POP s9
+              PUSH s3
+              ISNULL
+              IF:<{
+                POP s3
+              }>ELSE<{
+                POP s2
+                POP s7
+                XCHG2 s0, s6
+                PUSHINT 3
+                SWAP
+              }>
+              XCHG2 s7, s7
+            }>
+            XCHG3 s1, s0, s7
+          }>ELSE<{
+            XCHG s2, s10
+            POP s4
+            POP s4
+            DROP
+          }>
+          PUSHINT 50000000
+          PUSH s4
+          ADD
+          PUSHNULL
+          NEWC
+          STSLICECONST x{0F8A7EA5}
+          XCHG s1, s10
+          STU 64
+          XCHG2 s0, s7
+          STGRAMS
+          XCHG s1, s5
+          STSLICE
+          XCHG s1, s4
+          STSLICE
+          XCHG s1, s6
+          STDICT
+          SWAP
+          STGRAMS
+          SWAP
+          EQINT 3
+          IF:<{
+            STSLICECONST x{C_}
+            XCHG s1, s3
+            STREF
+          }>ELSE<{
+            STSLICECONST x{4_}
+            XCHG s1, s3
+            STSLICE
+          }>
+          ENDC
+          NEWC
+          STSLICECONST x{42_}
+          XCHG s1, s2
+          STSLICE
+          ROT
+          STGRAMS
+          PUSHINT 1
+          UR 107
+          STREF
+          ENDC
+          PUSHINT 0
+          SWAP
+          PUSHINT 17
+          SENDMSG
+        }>
+        THROW 31
+      }>
+      SUBR
+      XCHG s1, s12
+      ADD
+      XCHG s0, s11
+    }>ELSE<{
+      POP s9
+      DROP
+    }>
+    PUSH s6
+    GTINT 0
+    IF:<{
+      XCHG3 s10, s9, s8
+      PUSH s7
+      CALL:<{
+        BLKDROP2 2, 1
+        DUP
+        SDBEGINSQ x{A_}
+        NIP
+        IFNOTJMP:<{
+          2DROP
+          PUSHSLICE x{2_}
+        }>
+        REWRITESTDADDR
+        SWAP
+        EQINT 0
+        THROWIFNOT 32
+        SWAP
+        PUSHPOW2 8
+        DICTUGET
+        NULLSWAPIFNOT
+        THROWIFNOT 40
+        LDMSGADDR
+        ENDS
+      }>
+      PUSH2 s7, s10
+      XCHG s7, s8
+      XCHG s2, s7
+      XCHG s2, s10
+      PUSHINT 0
+      CALL:<{
+        PUSH s9
+        SDBEGINSQ x{2_}
+        NIP
+        IFJMP:<{
+          POP s8
+          POP s8
+          2DROP
+          PUXC s3, s1
+          ADD
+          NEWC
+          STSLICECONST x{42_}
+          XCHG s1, s3
+          STSLICE
+          ROT
+          STGRAMS
+          PUSHINT 840354313
+          UR 139
+          XCHG s1, s4
+          STU 64
+          OVER
+          STGRAMS
+          XCHG s1, s2
+          STI 32
+          XCHG s1, s2
+          STDICT
+          ENDC
+          PUSHINT 17
+          SENDMSG
+        }>
+        XCHG s0, s9
+        SDBEGINSQ x{A_}
+        NIP
+        IFJMP:<{
+          PUSHSLICE x{}
+          PUSHINT 4
+          PUSH s5
+          ISNULL
+          NOT
+          IF:<{
+            PUSHINT -1
+          }>ELSE<{
+            PUSH s4
+            NEQINT 0
+          }>
+          IF:<{
+            XCHG s0, s4
+            IF:<{
+              DROP
+              POP s2
+              NEWC
+              STSLICECONST x{E8DB4696}
+              XCHG s1, s8
+              STI 32
+              XCHG s1, s2
+              STDICT
+              ENDC
+              PUSHINT 3
+            }>ELSE<{
+              POP s9
+              PUSH s3
+              ISNULL
+              IF:<{
+                POP s3
+              }>ELSE<{
+                POP s2
+                POP s7
+                XCHG2 s0, s6
+                PUSHINT 3
+                SWAP
+              }>
+              XCHG2 s7, s7
+            }>
+            XCHG3 s1, s0, s7
+          }>ELSE<{
+            XCHG s2, s10
+            POP s4
+            POP s4
+            DROP
+          }>
+          PUSHINT 50000000
+          PUSH s4
+          ADD
+          PUSHNULL
+          NEWC
+          STSLICECONST x{0F8A7EA5}
+          XCHG s1, s10
+          STU 64
+          XCHG2 s0, s7
+          STGRAMS
+          XCHG s1, s5
+          STSLICE
+          XCHG s1, s4
+          STSLICE
+          XCHG s1, s6
+          STDICT
+          SWAP
+          STGRAMS
+          SWAP
+          EQINT 3
+          IF:<{
+            STSLICECONST x{C_}
+            XCHG s1, s3
+            STREF
+          }>ELSE<{
+            STSLICECONST x{4_}
+            XCHG s1, s3
+            STSLICE
+          }>
+          ENDC
+          NEWC
+          STSLICECONST x{42_}
+          XCHG s1, s2
+          STSLICE
+          ROT
+          STGRAMS
+          PUSHINT 1
+          UR 107
+          STREF
+          ENDC
+          PUSHINT 0
+          SWAP
+          PUSHINT 17
+          SENDMSG
+        }>
+        THROW 31
+      }>
+      SUBR
+      XCHG s1, s3
+      ADD
+      XCHG s0, s2
+    }>ELSE<{
+      XCHG2 s9, s10
+      BLKDROP 9
+    }>
+    XCHG s0, s2
+    PUSHINT 2
+    RAWRESERVE
+    IFJMP:<{
+      2DROP
+    }>
+    SWAP
+    PUSHINT 130
+    CALL:<{
+      NEWC
+      STSLICECONST x{42_}
+      XCHG s1, s3
+      STSLICE
+      PUSHINT 3576854235
+      UR 143
+      STU 64
+      ENDC
+      SWAP
+      PUSHINT 2
+      OR
+      SENDRAWMSG
+    }>
+  }>
+  20 => <{
+    CONT:<{
+      XCHG s0, s3
+      CTOS
+      SDBEGINSQ x{C9A015DA}
+      IF:<{
+        LDGRAMS
+        LDGRAMS
+        LDGRAMS
+        LDU 16
+        PUSHNULL
+        PUSHNULL
+        PUSHNULL
+        PUSHNULL
+        PUSHNULL
+        PUSHINT 156
+      }>ELSE<{
+        SDBEGINSQ x{C442500F}
+        IF:<{
+          LDGRAMS
+          LDU 40
+          LDDICT
+          LDU 1
+          SWAP
+          IF:<{
+            LDU 256
+            LDU 16
+            PUSHINT 157
+          }>ELSE<{
+            PUSHNULL
+            PUSHNULL
+            ROT
+            PUSHINT 0
+          }>
+          SWAP
+          LDU 1
+          SWAP
+          IF:<{
+            LDU 256
+            LDU 16
+            PUSHINT 158
+          }>ELSE<{
+            PUSHNULL
+            PUSHNULL
+            ROT
+            PUSHINT 0
+          }>
+          PUSHINT 159
+        }>ELSE<{
+          SDBEGINSQ x{2EB87DF9}
+          IFNOTJMP:<{
+            THROW 63
+          }>
+          LDU 40
+          PUSHNULL
+          PUSHNULL
+          PUSHNULL
+          PUSHNULL
+          BLKSWAP 2, 4
+          PUSHNULL
+          PUSHNULL
+          2SWAP
+          PUSHNULL
+          PUSHNULL
+          XCHG3 s0, s0, s3
+          PUSHINT 160
+        }>
+        XCHG s5, s10
+        XCHG s4, s9
+        XCHG s3, s8
+        XCHG3 s7, s7, s0
+        XCHG s1, s6
+      }>
+      XCHG s0, s6
+      ENDS
+      XCHG s0, s13
+      CTOS
+      LDMSGADDR
+      LDGRAMS
+      LDDICT
+      LDI 1
+      LDMSGADDR
+      LDGRAMS
+      LDDICT
+      LDI 1
+      LDMSGADDR
+      ENDS
+      PUSH s23
+      CALL:<{
+        PUSH s9
+        SDBEGINSQ x{A_}
+        NIP
+        IFNOT:<{
+          POP s9
+          PUSH s8
+        }>
+        PUSH s5
+        SDBEGINSQ x{A_}
+        NIP
+        IFNOT:<{
+          POP s5
+          PUSH s4
+        }>
+        OVER
+        SDBEGINSQ x{A_}
+        NIP
+        IF:<{
+          DROP
+        }>ELSE<{
+          NIP
+        }>
+      }>
+      PUSH s34
+      CTOS
+      PUSH3 s5, s4, s3
+      PUSH2 s5, s4
+      CONT:<{
+        NIP
+        XCHG s0, s5
+        BLKSWAP 3, 2
+        TUPLE 5
+        SWAP
+        THROWARGANY
+      }>
+      SETCONTCTRMANY 187
+      PUSHINT 5
+      PUSHINT -1
+      SETCONTVARARGS
+      CONT:<{
+        PUSH s19
+        GTINT 0
+        THROWIFNOT 47
+        LDMSGADDR
+        LDMSGADDR
+        LDMSGADDR
+        LDU 16
+        LDU 16
+        LDDICT
+        LDDICT
+        SDBEGINSQ x{2_}
+        IF:<{
+          PUSHINT 152
+        }>ELSE<{
+          SDBEGINSQ x{6_}
+          IF:<{
+            PUSHINT 153
+          }>ELSE<{
+            SDBEGINSQ x{A_}
+            IFNOTJMP:<{
+              THROW 63
+            }>
+            PUSHINT 154
+          }>
+        }>
+        SWAP
+        LDDICT
+        PLDDICT
+        PUSHINT 159
+        PUSH s24
+        EQUAL
+        IF:<{
+          2DROP
+          POP s2
+          POP s4
+          POP s19
+          PUSH s24
+          SDBEGINSQ x{2_}
+          NIP
+          PUSH s24
+          PUSHINT 0
+          CONDSEL
+          PUSH2 s13, s9
+          MAX
+          STORAGEFEES
+          PUSH s2
+          ADD
+          PUSH s18
+          ISNULL
+          IF:<{
+            PUSHINT 1
+          }>ELSE<{
+            PUSH s18
+            CDEPTH
+            ADDINT 2
+          }>
+          PUSHINT 45000
+          PUSHINT 0
+          GETGASFEE
+          PUSHINT 50000000
+          ADD
+          SWAP
+          XCHG s0, s30
+          ADD
+          SWAP
+          XCHG s0, s29
+          SWAP
+          MUL
+          SWAP
+          XCHG s0, s28
+          SWAP
+          ADD
+          SWAP
+          XCHG s0, s27
+          ADD
+          INCOMINGVALUE
+          INDEX 0
+          LEQ
+          THROWIFNOT 25
+          PUSH s24
+          PUSH s5
+          SDEQ
+          DUP
+          IF:<{
+            POP s25
+            PUSHINT -1
+          }>ELSE<{
+            XCHG s0, s25
+            PUSH s4
+            SDEQ
+            NEQINT 0
+          }>
+          THROWIFNOT 28
+          PUSH s31
+          GTINT 0
+          THROWIFNOT 34
+          PUSH s32
+          NOT
+          IF:<{
+            PUSH s2
+            ISNULL
+            NOT
+            NEQINT 0
+          }>ELSE<{
+            PUSHINT 0
+          }>
+          IF:<{
+            POP s32
+            SWAP
+            CTOS
+            SDBEGINSQ x{01}
+            IF:<{
+              LDU 40
+              PUSHINT 161
+            }>ELSE<{
+              SDBEGINSQ x{02}
+              IFNOTJMP:<{
+                THROW 63
+              }>
+              LDMSGADDR
+              PUSHINT 162
+            }>
+            SWAP
+            ENDS
+            PUSHINT 161
+            EQUAL
+            IF:<{
+              NOW
+              LEQ
+            }>ELSE<{
+              PUSH s27
+              SDEQ
+            }>
+            THROWIFNOT 37
+            PUSHINT -1
+            XCHG s0, s31
+            SWAP
+          }>ELSE<{
+            POP s2
+          }>
+          PUSH s15
+          EQINT 0
+          IF:<{
+            POP s15
+            PUSHINT -1
+          }>ELSE<{
+            NOW
+            SWAP
+            XCHG s0, s16
+            LESS
+            NEQINT 0
+          }>
+          THROWIFNOT 33
+          PUSH s22
+          IF:<{
+            PUSH s28
+            PUSH s28
+          }>ELSE<{
+            PUSH s27
+            PUSH s29
+          }>
+          PUSHINT 152
+          PUSH s19
+          EQUAL
+          IF:<{
+            POP s18
+            PUSHINT -1
+          }>ELSE<{
+            PUSHINT 153
+            SWAP
+            XCHG s0, s19
+            EQUAL
+            IF:<{
+              PUSH s23
+            }>ELSE<{
+              PUSH s23
+              NOT
+            }>
+          }>
+          PUSH s24
+          OVER
+          XOR
+          PUSH3 s0, s4, s5
+          CONDSEL
+          PUSHINT 0
+          PUXC s0, s1
+          SDBEGINSQ x{2_}
+          NIP
+          IF:<{
+            PUSH s25
+            EQINT 0
+            NOT
+            NEQINT 0
+          }>ELSE<{
+            DUP
+          }>
+          IF:<{
+            DROP
+            PUSH s28
+            PUSHINT 500
+            MIN
+            PUSH s22
+            EQINT 0
+            IFNOT:<{
+              NIP
+              PUSH s22
+              PUSHINT 8000
+              MIN
+              SWAP
+            }>
+          }>
+          PUSH s3
+          IF:<{
+            PUSHINT 10000
+            PUSH2 s0, s2
+            GTINT 0
+            IF:<{
+              PUSH s2
+              PUSHINT 5
+              PUSHINT 6
+              MULDIV
+            }>ELSE<{
+              PUSH s2
+            }>
+            PUSH s22
+            ADD
+            ADD
+            PUSH s28
+            ROTREV
+            MULDIV
+          }>ELSE<{
+            PUSH s26
+          }>
+          XCPU s5, s5
+          ADD
+          PUSH s5
+          XCHG s0, s2
+          XCHG s0, s23
+          SWAP
+          MULDIV
+          PUSH s3
+          IF:<{
+            DUP
+          }>ELSE<{
+            PUSHINT 10000
+            PUSH2 s0, s2
+            GTINT 0
+            IF:<{
+              PUSH s23
+              PUSHINT 5
+              PUSHINT 6
+              MULDIV
+            }>ELSE<{
+              PUSH s23
+            }>
+            PUSH s22
+            ADD
+            ADD
+            PUSH s2
+            ROTREV
+            MULDIV
+          }>
+          DUP
+          XCHG s0, s22
+          GEQ
+          THROWIFNOT 30
+          XCHG s0, s3
+          IF:<{
+            PUSH s25
+            PUSH s4
+            SUB
+          }>ELSE<{
+            PUSH s2
+            PUSH s20
+            SUB
+          }>
+          OVER
+          GTINT 0
+          IF:<{
+            XCHG s0, s21
+            PUSHINT 5
+            PUSHINT 6
+            MULDIV
+          }>ELSE<{
+            XCHG s0, s21
+          }>
+          PUSH s19
+          ADD
+          PUSH s21
+          XCHG s0, s2
+          XCHG s0, s20
+          SWAP
+          MULDIV
+          DUP
+          PUSHINT 20
+          PUSHINT 100
+          MULDIV
+          2DUP
+          SUB
+          XCHG2 s0, s6
+          PUSHINT 10000
+          MULDIV
+          PUSH2 s1, s5
+          SUB
+          OVER
+          SUB
+          SWAP
+          XCHG s0, s22
+          SWAP
+          XCHG s0, s2
+          SUB
+          DUP
+          PUSHINT 6
+          PUSHINT 5
+          MULDIV
+          SWAP
+          XCHG s0, s20
+          PUSHINT 10000
+          MULDIV
+          XCHG s0, s19
+          PUSH s19
+          SUB
+          XCHG s0, s41
+          CTOS
+          LDGRAMS
+          LDGRAMS
+          LDGRAMS
+          LDGRAMS
+          LDVARUINT32
+          LDVARUINT32
+          ENDS
+          PUSH s7
+          IF:<{
+            XCPU s4, s10
+            ADD
+            XCHG s0, s2
+            PUSH s26
+            ADD
+            PUSH s6
+            PUSH s40
+            LSHIFT#DIV 120
+            XCHG s1, s5
+            ADD
+          }>ELSE<{
+            XCPU s5, s10
+            ADD
+            XCHG s0, s3
+            PUSH s26
+            ADD
+            PUSH s6
+            PUSH s40
+            LSHIFT#DIV 120
+            XCHG s1, s2
+            ADD
+            XCHG s3, s5
+            XCHG3 s4, s0, s3
+          }>
+          PUSH s46
+          GTINT 0
+          IF:<{
+            PUSHINT 163
+            PUSH s23
+            PUSH s36
+            CALL:<{
+              PUSHINT 0
+              PUSHREF (E16F44558A265BB1454EF47346C56DBA7045F993CB8BA5CB7590A7E834F8347F)
+              XLOAD
+              PUSHSLICE x{80187666419A78C39863E64E5F9F264FFC283A7C7BF82DA37ADD3A2E8318691F227_}
+              PUSHNULL
+              PUSHSLICE x{2_}
+              NEWC
+              STSLICECONST x{4_}
+              XCHG s1, s3
+              STSLICE
+              PUSHINT 132
+              XCHG2 s0, s8
+              EQUAL
+              IF:<{
+                XCHG s0, s6
+                STSLICECONST x{4_}
+              }>ELSE<{
+                XCHG s0, s6
+                STSLICECONST x{C_}
+              }>
+              XCHG s1, s6
+              STDICT
+              XCHG s1, s4
+              STU 256
+              XCHG s1, s2
+              STU 16
+              XCHG s1, s3
+              STSLICE
+              ENDC
+              PUSHINT 130
+              PUSHNULL
+              PUSHNULL
+              PUSH s5
+            }>
+            PUSHINT 130
+            XCHG2 s0, s4
+            EQUAL
+            IF:<{
+              PUSHINT 131
+              PUSH s3
+              EQUAL
+              IF:<{
+                PUXC2 s1, s4, s3
+                2DUP
+                HASHCU
+                SWAP
+                HASHCU
+                2SWAP
+                CDEPTH
+                SWAP
+                CDEPTH
+                PUSH s4
+                LSHIFT 10
+                PUSHINT 33784224
+                ADD
+                NEWC
+                STU 32
+                STU 16
+                STU 16
+                STU 256
+                STU 256
+                PUSHINT 1
+                HASHEXT 0
+                NIP
+              }>ELSE<{
+                XCHG2 s4, s3
+                2DUP
+                HASHCU
+                SWAP
+                HASHCU
+                2SWAP
+                CDEPTH
+                SWAP
+                CDEPTH
+                NEWC
+                STSLICECONST x{020134}
+                STU 16
+                STU 16
+                STU 256
+                STU 256
+                PUSHINT 1
+                HASHEXT 0
+                XCHG s2, s3
+              }>
+            }>ELSE<{
+              POP s4
+              XCHG s0, s2
+              HASHCU
+            }>
+            PUSHINT 131
+            ROT
+            EQUAL
+            IF:<{
+              PUSHPOW2 8
+              PUSH s2
+              SUB
+              POW2
+              DEC
+              AND
+              PUSHPOW2 8
+              PUSH s2
+              SUB
+              XCHG s1, s3
+              PUSHINT 11
+              XCHG2 s0, s3
+              SDSUBSTR
+              NEWC
+              STSLICECONST x{9_}
+              XCHG s1, s4
+              STI 8
+              XCHG s1, s3
+              STSLICE
+              ROT
+              STUX
+            }>ELSE<{
+              BLKDROP2 2, 1
+              NEWC
+              STSLICECONST x{9_}
+              XCHG s1, s2
+              STI 8
+              STU 256
+            }>
+            NEWC
+            PUSHREFSLICE (A2AE47A49E7AE66EF13A0315FB3A548F2D8B1F1663CED0EB2BA6A6EB07912937)
+            STSLICER
+            STB
+            PUSH s47
+            STGRAMS
+            PUSHINT 2000662320
+            UR 139
+            PUSH s36
+            UR 64
+            ENDC
+            PUSHINT 2
+            SENDRAWMSG
+            PUSH s24
+            GTINT 0
+            IF:<{
+              PUSHINT 132
+              PUSH s30
+              PUSH s30
+              CALL:<{
+                PUSHINT 0
+                PUSHREF (E16F44558A265BB1454EF47346C56DBA7045F993CB8BA5CB7590A7E834F8347F)
+                XLOAD
+                PUSHSLICE x{80187666419A78C39863E64E5F9F264FFC283A7C7BF82DA37ADD3A2E8318691F227_}
+                PUSHNULL
+                PUSHSLICE x{2_}
+                NEWC
+                STSLICECONST x{4_}
+                XCHG s1, s3
+                STSLICE
+                PUSHINT 132
+                XCHG2 s0, s8
+                EQUAL
+                IF:<{
+                  XCHG s0, s6
+                  STSLICECONST x{4_}
+                }>ELSE<{
+                  XCHG s0, s6
+                  STSLICECONST x{C_}
+                }>
+                XCHG s1, s6
+                STDICT
+                XCHG s1, s4
+                STU 256
+                XCHG s1, s2
+                STU 16
+                XCHG s1, s3
+                STSLICE
+                ENDC
+                PUSHINT 130
+                PUSHNULL
+                PUSHNULL
+                PUSH s5
+              }>
+              PUSHINT 130
+              XCHG2 s0, s4
+              EQUAL
+              IF:<{
+                PUSHINT 131
+                PUSH s3
+                EQUAL
+                IF:<{
+                  PUXC2 s1, s4, s3
+                  2DUP
+                  HASHCU
+                  SWAP
+                  HASHCU
+                  2SWAP
+                  CDEPTH
+                  SWAP
+                  CDEPTH
+                  PUSH s4
+                  LSHIFT 10
+                  PUSHINT 33784224
+                  ADD
+                  NEWC
+                  STU 32
+                  STU 16
+                  STU 16
+                  STU 256
+                  STU 256
+                  PUSHINT 1
+                  HASHEXT 0
+                  NIP
+                }>ELSE<{
+                  XCHG2 s4, s3
+                  2DUP
+                  HASHCU
+                  SWAP
+                  HASHCU
+                  2SWAP
+                  CDEPTH
+                  SWAP
+                  CDEPTH
+                  NEWC
+                  STSLICECONST x{020134}
+                  STU 16
+                  STU 16
+                  STU 256
+                  STU 256
+                  PUSHINT 1
+                  HASHEXT 0
+                  XCHG s2, s3
+                }>
+              }>ELSE<{
+                POP s4
+                XCHG s0, s2
+                HASHCU
+              }>
+              PUSHINT 131
+              ROT
+              EQUAL
+              IF:<{
+                PUSHPOW2 8
+                PUSH s2
+                SUB
+                POW2
+                DEC
+                AND
+                PUSHPOW2 8
+                PUSH s2
+                SUB
+                XCHG s1, s3
+                PUSHINT 11
+                XCHG2 s0, s3
+                SDSUBSTR
+                NEWC
+                STSLICECONST x{9_}
+                XCHG s1, s4
+                STI 8
+                XCHG s1, s3
+                STSLICE
+                ROT
+                STUX
+              }>ELSE<{
+                BLKDROP2 2, 1
+                NEWC
+                STSLICECONST x{9_}
+                XCHG s1, s2
+                STI 8
+                STU 256
+              }>
+              NEWC
+              PUSHREFSLICE (A2AE47A49E7AE66EF13A0315FB3A548F2D8B1F1663CED0EB2BA6A6EB07912937)
+              STSLICER
+              STB
+              PUSH s25
+              STGRAMS
+              PUSHINT 2000662320
+              UR 139
+              PUSH s36
+              UR 64
+              ENDC
+              PUSHINT 2
+              SENDRAWMSG
+            }>
+          }>
+          PUSH s32
+          IF:<{
+            SWAP
+            XCHG s0, s38
+            SWAP
+            XCHG s0, s9
+            ADD
+            SWAP
+            XCHG s0, s36
+            SWAP
+            XCHG s0, s7
+            SUB
+          }>ELSE<{
+            SWAP
+            XCHG s0, s38
+            SWAP
+            XCHG s0, s8
+            SUB
+            SWAP
+            XCHG s0, s36
+            SWAP
+            XCHG s0, s8
+            ADD
+            XCHG s6, s7
+          }>
+          NEWC
+          XCHG2 s0, s4
+          STGRAMS
+          SWAP
+          XCHG s0, s35
+          STGRAMS
+          SWAP
+          XCHG s0, s34
+          STGRAMS
+          SWAP
+          XCHG s0, s33
+          STGRAMS
+          SWAP
+          XCHG s0, s33
+          STVARUINT32
+          XCHG2 s0, s3
+          STVARUINT32
+          ENDC
+          XCHG s0, s40
+          NEWC
+          STREF
+          PUSH s40
+          STREFR
+          PUSH s38
+          STREFR
+          SWAP
+          XCHG s0, s37
+          SWAP
+          STDICT
+          PUSHINT 149
+          PUSH s35
+          EQUAL
+          IF:<{
+            POP s34
+            POP s34
+            XCHG s0, s32
+            STSLICECONST x{2_}
+          }>ELSE<{
+            PUSHINT 150
+            SWAP
+            XCHG s0, s35
+            EQUAL
+            IF:<{
+              XCHG s0, s33
+              STSLICECONST x{6_}
+              SWAP
+              XCHG s0, s34
+              SWAP
+              STSLICE
+            }>ELSE<{
+              POP s34
+              XCHG s0, s32
+              STSLICECONST x{A_}
+              XCHG s0, s32
+              XCHG s0, s33
+              XCHG s0, s32
+            }>
+            XCHG s0, s32
+            XCHG s0, s33
+            XCHG s0, s32
+          }>
+          SWAP
+          XCHG s0, s31
+          SWAP
+          STI 1
+          SWAP
+          XCHG s0, s29
+          SWAP
+          STI 1
+          PUSH s27
+          STGRAMS
+          PUSH s32
+          STGRAMS
+          PUSH s25
+          STGRAMS
+          ENDC
+          POP c4
+          NEWC
+          SWAP
+          XCHG s0, s32
+          STGRAMS
+          SWAP
+          XCHG s0, s24
+          STGRAMS
+          SWAP
+          XCHG s0, s25
+          STGRAMS
+          SWAP
+          XCHG s0, s32
+          SWAP
+          STREF
+          ENDC
+          XCHG s0, s27
+          NOT
+          NEWC
+          STI 1
+          SWAP
+          XCHG s0, s22
+          STGRAMS
+          XCHG2 s0, s9
+          STGRAMS
+          SWAP
+          XCHG s0, s24
+          STGRAMS
+          PUSH s27
+          STGRAMS
+          PUSH s5
+          STGRAMS
+          ENDC
+          PUSH s13
+          XCPU s4, s7
+          XCHG s4, s14
+          XCHG s0, s3
+          XCHG s0, s2
+          XCHG s0, s19
+          XCHG s0, s2
+          PUSH s14
+          XCHG s0, s2
+          SWAP
+          XCHG s0, s27
+          SWAP
+          XCHG s0, s20
+          CALLDICT 22
+          XCHG s0, s23
+          CTOS
+          LDMSGADDR
+          NIP
+          LDDICT
+          LDDICT
+          LDDICT
+          ENDS
+          XCHG s2, s12
+          SWAP
+          XCHG s0, s21
+          SWAP
+          XCHG s0, s20
+          CONDSEL
+          OVER
+          ISNULL
+          IF:<{
+            NIP
+            BLKDROP2 4, 4
+            POP s7
+            POP s8
+            POP s8
+            POP s8
+            POP s8
+            POP s15
+            XCHG3 s14, s8, s7
+            PUSH s8
+            CALL:<{
+              BLKDROP2 2, 1
+              DUP
+              SDBEGINSQ x{A_}
+              NIP
+              IFNOTJMP:<{
+                2DROP
+                PUSHSLICE x{2_}
+              }>
+              REWRITESTDADDR
+              SWAP
+              EQINT 0
+              THROWIFNOT 32
+              SWAP
+              PUSHPOW2 8
+              DICTUGET
+              NULLSWAPIFNOT
+              THROWIFNOT 40
+              LDMSGADDR
+              ENDS
+            }>
+            XCHG3 s4, s1, s5
+            XCHG3 s3, s1, s8
+            XC2PU s7, s2, s9
+            PUSH s13
+            PUSHINT 0
+            CALL:<{
+              PUSH s9
+              SDBEGINSQ x{2_}
+              NIP
+              IFJMP:<{
+                POP s8
+                POP s8
+                2DROP
+                PUXC s3, s1
+                ADD
+                NEWC
+                STSLICECONST x{42_}
+                XCHG s1, s3
+                STSLICE
+                ROT
+                STGRAMS
+                PUSHINT 840354313
+                UR 139
+                XCHG s1, s4
+                STU 64
+                OVER
+                STGRAMS
+                XCHG s1, s2
+                STI 32
+                XCHG s1, s2
+                STDICT
+                ENDC
+                PUSHINT 17
+                SENDMSG
+              }>
+              XCHG s0, s9
+              SDBEGINSQ x{A_}
+              NIP
+              IFJMP:<{
+                PUSHSLICE x{}
+                PUSHINT 4
+                PUSH s5
+                ISNULL
+                NOT
+                IF:<{
+                  PUSHINT -1
+                }>ELSE<{
+                  PUSH s4
+                  NEQINT 0
+                }>
+                IF:<{
+                  XCHG s0, s4
+                  IF:<{
+                    DROP
+                    POP s2
+                    NEWC
+                    STSLICECONST x{E8DB4696}
+                    XCHG s1, s8
+                    STI 32
+                    XCHG s1, s2
+                    STDICT
+                    ENDC
+                    PUSHINT 3
+                  }>ELSE<{
+                    POP s9
+                    PUSH s3
+                    ISNULL
+                    IF:<{
+                      POP s3
+                    }>ELSE<{
+                      POP s2
+                      POP s7
+                      XCHG2 s0, s6
+                      PUSHINT 3
+                      SWAP
+                    }>
+                    XCHG2 s7, s7
+                  }>
+                  XCHG3 s1, s0, s7
+                }>ELSE<{
+                  XCHG s2, s10
+                  POP s4
+                  POP s4
+                  DROP
+                }>
+                PUSHINT 50000000
+                PUSH s4
+                ADD
+                PUSHNULL
+                NEWC
+                STSLICECONST x{0F8A7EA5}
+                XCHG s1, s10
+                STU 64
+                XCHG2 s0, s7
+                STGRAMS
+                XCHG s1, s5
+                STSLICE
+                XCHG s1, s4
+                STSLICE
+                XCHG s1, s6
+                STDICT
+                SWAP
+                STGRAMS
+                SWAP
+                EQINT 3
+                IF:<{
+                  STSLICECONST x{C_}
+                  XCHG s1, s3
+                  STREF
+                }>ELSE<{
+                  STSLICECONST x{4_}
+                  XCHG s1, s3
+                  STSLICE
+                }>
+                ENDC
+                NEWC
+                STSLICECONST x{42_}
+                XCHG s1, s2
+                STSLICE
+                ROT
+                STGRAMS
+                PUSHINT 1
+                UR 107
+                STREF
+                ENDC
+                PUSHINT 0
+                SWAP
+                PUSHINT 17
+                SENDMSG
+              }>
+              THROW 31
+            }>
+            BALANCE
+            INDEX 0
+            INCOMINGVALUE
+            INDEX 0
+            SUB
+            STORAGEFEES
+            ADD
+            XCHG2 s0, s6
+            ADD
+            XCHG2 s0, s5
+            ADD
+            XCHG2 s0, s4
+            SUB
+            ADD
+            XCHG2 s0, s3
+            SUB
+            SUBR
+            PUSHINT 2
+            RAWRESERVE
+            SWAP
+            PUSHPOW2 7
+            CALL:<{
+              NEWC
+              STSLICECONST x{42_}
+              XCHG s1, s3
+              STSLICE
+              PUSHINT 3576854235
+              UR 143
+              STU 64
+              ENDC
+              SWAP
+              PUSHINT 2
+              OR
+              SENDRAWMSG
+            }>
+          }>ELSE<{
+            DUP
+            SDBEGINSQ x{2_}
+            NIP
+            PUSH s4
+            PUSHINT 0
+            CONDSEL
+            BALANCE
+            INDEX 0
+            INCOMINGVALUE
+            INDEX 0
+            SUB
+            STORAGEFEES
+            ADD
+            PUSH s25
+            ADD
+            OVER
+            SUB
+            PUSH s13
+            ADD
+            SWAP
+            XCHG s0, s26
+            SUB
+            XCHG2 s0, s3
+            SUB
+            PUSHINT 2
+            RAWRESERVE
+            CTOS
+            LDMSGADDR
+            LDGRAMS
+            LDU 40
+            LDDICT
+            ENDS
+            XCHG s2, s12
+            SWAP
+            XCHG s0, s21
+            SWAP
+            XCHG s0, s20
+            PUSH s4
+            CALL:<{
+              BLKDROP2 2, 1
+              DUP
+              SDBEGINSQ x{A_}
+              NIP
+              IFNOTJMP:<{
+                2DROP
+                PUSHSLICE x{2_}
+              }>
+              REWRITESTDADDR
+              SWAP
+              EQINT 0
+              THROWIFNOT 32
+              SWAP
+              PUSHPOW2 8
+              DICTUGET
+              NULLSWAPIFNOT
+              THROWIFNOT 40
+              LDMSGADDR
+              ENDS
+            }>
+            XCHG s0, s9
+            NEWC
+            STSLICE
+            SWAP
+            XCHG s0, s21
+            STGRAMS
+            SWAP
+            XCHG s0, s19
+            SWAP
+            STDICT
+            XCHG s1, s2
+            STI 1
+            XCHG s1, s13
+            STSLICE
+            SWAP
+            XCHG s0, s21
+            STGRAMS
+            XCHG s1, s12
+            STDICT
+            XCHG s1, s9
+            STI 1
+            PUSH s15
+            STSLICER
+            ENDC
+            INCOMINGVALUE
+            INDEX 0
+            STORAGEFEES
+            SUB
+            PUSHINT 45000
+            PUSHINT 0
+            GETGASFEE
+            SUB
+            SWAP
+            XCHG s0, s17
+            SUB
+            XCHG2 s0, s4
+            SUB
+            SWAP
+            XCHG s0, s16
+            ADD
+            XCHG s0, s11
+            XCHG s0, s16
+            XCHG s0, s11
+            XCHG s12, s15
+            XCHG s12, s14
+            XCHG s4, s12
+            XCHG s7, s11
+            XCHG s1, s10
+            XCHG s1, s9
+            XCHG s1, s8
+            XCHG s5, s7
+            XCHG s3, s6
+            XCHG3 s5, s3, s0
+            XCHG s1, s4
+            CALL:<{
+              PUSH s16
+              SDBEGINSQ x{2_}
+              NIP
+              IFJMP:<{
+                DROP
+                POP s12
+                POP s12
+                POP s13
+                NEWC
+                STSLICECONST x{C442500F}
+                XCHG2 s0, s7
+                STGRAMS
+                XCHG s1, s5
+                STU 40
+                XCHG s1, s3
+                STDICT
+                XCHG s0, s3
+                EQINT 0
+                IF:<{
+                  2DROP
+                  STSLICECONST x{4_}
+                }>ELSE<{
+                  XCHG s0, s2
+                  STSLICECONST x{C_}
+                  XCHG s1, s2
+                  STU 256
+                  STU 16
+                }>
+                XCHG s0, s5
+                EQINT 0
+                IF:<{
+                  DROP
+                  POP s5
+                  XCHG s0, s2
+                  STSLICECONST x{4_}
+                }>ELSE<{
+                  XCHG s0, s4
+                  STSLICECONST x{C_}
+                  XCHG s1, s4
+                  STU 256
+                  XCHG s1, s5
+                  STU 16
+                  XCHG s2, s4
+                }>
+                ENDC
+                NEWC
+                STSLICECONST x{A5A7CBF8}
+                XCHG s1, s3
+                STU 64
+                XCHG2 s0, s4
+                STGRAMS
+                STREF
+                XCHG s1, s2
+                STREF
+                ENDC
+                NEWC
+                STSLICECONST x{42_}
+                XCHG s1, s2
+                STSLICE
+                PUSHINT 1
+                UR 111
+                STREF
+                ENDC
+                PUSHINT 144
+                SENDRAWMSG
+              }>
+              XCHG s0, s16
+              SDBEGINSQ x{A_}
+              NIP
+              IFJMP:<{
+                XCHG s0, s15
+                PUSHINT 50000000
+                SUB
+                PUSHNULL
+                NEWC
+                STSLICECONST x{C442500F}
+                XCHG2 s0, s11
+                STGRAMS
+                XCHG s1, s9
+                STU 40
+                XCHG s1, s7
+                STDICT
+                XCHG s0, s3
+                EQINT 0
+                IF:<{
+                  POP s3
+                  POP s3
+                  STSLICECONST x{4_}
+                }>ELSE<{
+                  XCHG s0, s2
+                  STSLICECONST x{C_}
+                  XCHG s1, s4
+                  STU 256
+                  XCHG s1, s2
+                  STU 16
+                }>
+                XCHG s0, s3
+                EQINT 0
+                IF:<{
+                  2DROP
+                  STSLICECONST x{4_}
+                }>ELSE<{
+                  XCHG s0, s2
+                  STSLICECONST x{C_}
+                  STU 256
+                  STU 16
+                }>
+                ENDC
+                NEWC
+                STSLICECONST x{CBC33949}
+                STREF
+                XCHG s1, s8
+                STREF
+                ENDC
+                NEWC
+                STSLICECONST x{0F8A7EA5}
+                XCHG s1, s4
+                STU 64
+                ROT
+                STGRAMS
+                XCHG s1, s5
+                STSLICE
+                XCHG s1, s2
+                STSLICE
+                XCHG s1, s3
+                STDICT
+                XCHG2 s0, s3
+                STGRAMS
+                STSLICECONST x{C_}
+                STREF
+                ENDC
+                NEWC
+                STSLICECONST x{42_}
+                XCHG s1, s2
+                STSLICE
+                PUSHINT 1
+                UR 111
+                STREF
+                ENDC
+                PUSHINT 144
+                SENDRAWMSG
+              }>
+              THROW 31
+            }>
+          }>
+        }>ELSE<{
+          POP s19
+          POP s19
+          POP s19
+          POP s19
+          POP s27
+          PUSHINT 156
+          SWAP
+          XCHG s0, s19
+          EQUAL
+          IF:<{
+            2DROP
+            POP s11
+            POP s11
+            POP s11
+            POP s11
+            POP s11
+            POP s21
+            POP s21
+            POP s21
+            POP s21
+            POP s22
+            POP s22
+            POP s22
+            POP s22
+            POP s22
+            POP s22
+            PUSH s6
+            SDBEGINSQ x{2_}
+            NIP
+            PUSH s6
+            PUSHINT 0
+            CONDSEL
+            STORAGEFEES
+            OVER
+            ADD
+            PUSHINT 20000
+            PUSHINT 0
+            GETGASFEE
+            ADD
+            XCHG s0, s9
+            LSHIFT 2
+            XCHG s1, s9
+            ADD
+            PUSHINT 15
+            PUSHINT 5294
+            PUSHINT 0
+            GETFORWARDFEESIMPLE
+            ADD
+            PUSHINT 6000
+            PUSHINT 0
+            GETGASFEE
+            ADD
+            PUSHINT 40000
+            PUSHINT 0
+            GETGASFEE
+            ADD
+            PUSHINT 34
+            PUSHINT 13789
+            PUSHINT 0
+            GETFORWARDFEESIMPLE
+            PUSHINT 20000
+            PUSHINT 0
+            GETGASFEE
+            ADD
+            PUSHINT 50000000
+            ADD
+            PUSH s18
+            ADD
+            PUSHINT 50000000
+            PUSH s14
+            ADD
+            LSHIFT 1
+            MAX
+            ADD
+            INCOMINGVALUE
+            INDEX 0
+            LEQ
+            THROWIFNOT 25
+            PUXC s6, s(-1)
+            XCHG s0, s20
+            SDEQ
+            DUP
+            IF:<{
+              POP s6
+              POP s17
+              PUSHINT -1
+            }>ELSE<{
+              XCHG s0, s18
+              XCHG s1, s6
+              SDEQ
+              NEQINT 0
+              XCHG s0, s5
+              XCHG s0, s17
+              XCHG s0, s5
+            }>
+            THROWIFNOT 28
+            XCHG s0, s13
+            NOT
+            IF:<{
+              PUSH s5
+              ISNULL
+              NOT
+              NEQINT 0
+            }>ELSE<{
+              PUSHINT 0
+            }>
+            IF:<{
+              XCHG s0, s5
+              CTOS
+              SDBEGINSQ x{01}
+              IF:<{
+                LDU 40
+                PUSHINT 161
+              }>ELSE<{
+                SDBEGINSQ x{02}
+                IFNOTJMP:<{
+                  THROW 63
+                }>
+                LDMSGADDR
+                PUSHINT 162
+              }>
+              SWAP
+              ENDS
+              PUSHINT 161
+              EQUAL
+              IF:<{
+                NOW
+                LEQ
+              }>ELSE<{
+                PUSH s7
+                SDEQ
+              }>
+              THROWIFNOT 38
+            }>ELSE<{
+              POP s5
+            }>
+            STORAGEFEES
+            XCHG2 s0, s4
+            ADD
+            PUSHINT 4
+            RAWRESERVE
+            XCHG s0, s12
+            NEWC
+            STSLICE
+            XCHG2 s0, s11
+            STGRAMS
+            XCHG s1, s8
+            STDICT
+            XCHG s1, s6
+            STI 1
+            XCHG s1, s4
+            STSLICE
+            ROT
+            STGRAMS
+            XCHG s1, s9
+            STDICT
+            XCHG s1, s10
+            STI 1
+            XCHG s1, s8
+            STSLICE
+            ENDC
+            XCHG s5, s6
+            XCHG s1, s4
+            XCHG s3, s7
+            XCHG s1, s6
+            CALL:<{
+              PUSHINT 0
+              PUSHREF (ECC73BA081F8F510E852499B926C3524F1C2B03A9B62063C31E7DAC57990F0EB)
+              NEWC
+              XCHG2 s0, s7
+              STGRAMS
+              XCHG2 s0, s5
+              STGRAMS
+              XCHG2 s0, s3
+              STGRAMS
+              STU 16
+              STREF
+              ENDC
+              MYADDR
+              SWAP
+              NEWC
+              STREF
+              STSLICE
+              XCHG s1, s3
+              STSLICE
+              STSLICECONST x{00}
+              ENDC
+              PUSHINT 130
+              PUSHINT 8
+              MYADDR
+              PUSHINT 131
+            }>
+            NEWC
+            STSLICECONST x{424_}
+            XCHG s1, s7
+            STI 8
+            PUSHINT 130
+            PUSH s4
+            EQUAL
+            IF:<{
+              PUSHINT 131
+              PUSH s7
+              EQUAL
+              IF:<{
+                PUSH3 s2, s5, s4
+                2DUP
+                HASHCU
+                SWAP
+                HASHCU
+                2SWAP
+                CDEPTH
+                SWAP
+                CDEPTH
+                PUSH s4
+                LSHIFT 10
+                PUSHINT 33784224
+                ADD
+                NEWC
+                STU 32
+                STU 16
+                STU 16
+                STU 256
+                STU 256
+                PUSHINT 1
+                HASHEXT 0
+                NIP
+              }>ELSE<{
+                PUSH2 s5, s4
+                2DUP
+                HASHCU
+                SWAP
+                HASHCU
+                2SWAP
+                CDEPTH
+                SWAP
+                CDEPTH
+                NEWC
+                STSLICECONST x{020134}
+                STU 16
+                STU 16
+                STU 256
+                STU 256
+                PUSHINT 1
+                HASHEXT 0
+              }>
+            }>ELSE<{
+              PUSH s4
+              HASHCU
+            }>
+            PUSHINT 131
+            PUSH s8
+            EQUAL
+            IF:<{
+              PUSHPOW2 8
+              PUSH s4
+              SUB
+              POW2
+              DEC
+              AND
+              PUSHPOW2 8
+              PUSH s4
+              SUB
+              XCHG s0, s3
+              PUSHINT 11
+              PUSH s5
+              SDSUBSTR
+              ROT
+              STSLICE
+              ROT
+              STUX
+            }>ELSE<{
+              POP s2
+              STU 256
+            }>
+            PUSHINT 0
+            UR 109
+            PUSHINT 130
+            XCHG2 s0, s3
+            EQUAL
+            IF:<{
+              PUSHINT 131
+              XCHG2 s0, s5
+              EQUAL
+              IF:<{
+                STSLICECONST x{B_}
+                XCHG s1, s3
+                STU 5
+                STSLICECONST x{64_}
+              }>ELSE<{
+                POP s3
+                XCHG s0, s2
+                STSLICECONST x{8C}
+              }>
+              STREF
+              STREF
+            }>ELSE<{
+              DROP
+              BLKDROP2 2, 2
+              STSLICECONST x{D_}
+              STREF
+            }>
+            STSLICECONST x{DC5DDBA1}
+            XCHG s1, s3
+            STU 64
+            STI 1
+            SWAP
+            STGRAMS
+            ENDC
+            PUSHINT 144
+            SENDRAWMSG
+          }>ELSE<{
+            BLKDROP2 8, 4
+            POP s4
+            POP s10
+            POP s10
+            POP s10
+            POP s12
+            PUSH s10
+            SDBEGINSQ x{2_}
+            NIP
+            PUSH s10
+            PUSHINT 0
+            CONDSEL
+            STORAGEFEES
+            PUSHINT 25000
+            PUSHINT 0
+            GETGASFEE
+            ADD
+            OVER
+            ADD
+            INCOMINGVALUE
+            INDEX 0
+            LEQ
+            THROWIFNOT 25
+            XCHG s9, s10
+            XCHG s8, s9
+            XCHG s7, s8
+            XCHG s7, s12
+            XCHG s5, s6
+            XCHG s5, s13
+            XCHG s0, s11
+            CALLDICT 21
+            POP s2
+            XCHG s0, s4
+            NOW
+            SUB
+            PUSHINT 0
+            MAX
+            PUXC s0, s4
+            LEQ
+            THROWIFNOT 43
+            PUSH2 s13, s0
+            CALL:<{
+              SWAP
+              PUSHINT 2
+              DICTUGET
+              NULLSWAPIFNOT
+              IF:<{
+                LDU 40
+                LDGRAMS
+                LDVARUINT32
+                LDU 40
+                ENDS
+              }>ELSE<{
+                DROP
+                PUSHINT 0
+                DUP
+                PUSHINT 0
+                OVER
+              }>
+            }>
+            PUSH s12
+            CALL:<{
+              NOW
+              PUSH s2
+              LEQ
+              IFJMP:<{
+                DROP
+              }>
+              DUP
+              EQINT 0
+              IFJMP:<{
+                2DROP
+                NOW
+              }>
+              NOW
+              ROT
+              SUB
+              PUSH s4
+              MIN
+              PUSH s4
+              GTINT 0
+              IF:<{
+                PUSH3 s0, s3, s4
+                MULDIV
+                PUSH s4
+                MIN
+              }>ELSE<{
+                PUSHINT 0
+              }>
+              XCHG s0, s5
+              SUBR
+              XCPU s3, s4
+              SUB
+              XCHG2 s4, s4
+              LSHIFT#DIV 120
+              ADD
+              XCHG s1, s2
+              NOW
+            }>
+            PUSH s7
+            GTINT 0
+            IF:<{
+              PUSHINT -1
+            }>ELSE<{
+              PUSH s3
+              GTINT 0
+              NEQINT 0
+            }>
+            THROWIFNOT 44
+            PUSH s3
+            GTINT 0
+            IF:<{
+              PUSH s2
+              GTINT 0
+              NEQINT 0
+            }>ELSE<{
+              PUSHINT 0
+            }>
+            IF:<{
+              PUSH2 s2, s3
+              LSHIFT#DIV 120
+            }>ELSE<{
+              PUSHINT 0
+            }>
+            XCPU s8, s4
+            SUB
+            PUSHINT 0
+            MAX
+            DUP
+            EQINT 0
+            IF:<{
+              POP s8
+              PUSHINT -1
+            }>ELSE<{
+              XCPU s8, s8
+              MULRSHIFT# 120
+              PUSH s7
+              LEQ
+              NEQINT 0
+            }>
+            THROWIFNOT 45
+            XCHG2 s2, s6
+            ADD
+            XCHG2 s2, s6
+            ADD
+            NEWC
+            STU 40
+            XCHG2 s0, s5
+            STGRAMS
+            XCHG2 s0, s4
+            STVARUINT32
+            XCHG s1, s2
+            STU 40
+            XCHG3 s0, s0, s12
+            PUSHINT 2
+            DICTUSETB
+            XCHG s0, s13
+            NEWC
+            STREF
+            XCHG s1, s12
+            STREF
+            XCHG s1, s10
+            STREF
+            XCHG s1, s11
+            STDICT
+            PUSHINT 149
+            PUSH s6
+            EQUAL
+            IF:<{
+              POP s5
+              POP s5
+              XCHG s0, s3
+              STSLICECONST x{2_}
+            }>ELSE<{
+              PUSHINT 150
+              XCHG2 s0, s6
+              EQUAL
+              IF:<{
+                XCHG s0, s4
+                STSLICECONST x{6_}
+                XCHG s1, s5
+                STSLICE
+              }>ELSE<{
+                POP s5
+                XCHG s0, s3
+                STSLICECONST x{A_}
+                XCHG s3, s4
+              }>
+              XCHG s3, s4
+            }>
+            XCHG s1, s2
+            STI 1
+            STI 1
+            SWAP
+            STGRAMS
+            SWAP
+            STGRAMS
+            XCHG2 s0, s4
+            STGRAMS
+            ENDC
+            POP c4
+            STORAGEFEES
+            XCHG2 s0, s3
+            ADD
+            PUSHINT 4
+            RAWRESERVE
+            PUSHINT 130
+            CALL:<{
+              NEWC
+              STSLICECONST x{42_}
+              XCHG s1, s3
+              STSLICE
+              PUSHINT 3576854235
+              UR 143
+              STU 64
+              ENDC
+              SWAP
+              PUSHINT 2
+              OR
+              SENDRAWMSG
+            }>
+          }>
+        }>
+      }>
+      PUSH c1
+      BOOLOR
+      SWAP
+      TRY
+    }>
+    PUSHINT 18
+    PUSHINT -1
+    CALLXVARARGS
+  }>
+  21 => <{
+    SAVECTR c2
+    SAMEALTSAVE
+    XCHG2 s9, s10
+    BLKDROP 9
+    DUP
+    PUSHINT 2
+    DICTUMIN
+    NULLSWAPIFNOT2
+    WHILE:<{
+    }>DO<{
+      SWAP
+      LDMSGADDR
+      LDU 40
+      ENDS
+      PUSH2 s1, s4
+      SDEQ
+      IFJMP:<{
+        POP s3
+        POP s3
+        RETALT
+      }>
+      2DROP
+      OVER
+      PUSHINT 2
+      DICTUGETNEXT
+      NULLSWAPIFNOT2
+    }>
+    THROW 42
+  }>
+  22 => <{
+    PUSHSLICE x{2_}
+    NEWC
+    STSLICECONST x{78E79BA4}
+    XCHG s1, s8
+    STI 1
+    XCHG2 s0, s6
+    STGRAMS
+    XCHG2 s0, s4
+    STGRAMS
+    XCHG s1, s2
+    STSLICE
+    STSLICE
+    STREF
+    STREF
+    ENDC
+    NEWC
+    STSLICECONST x{C}
+    XCHG s1, s2
+    STSLICE
+    PUSHINT 1
+    UR 98
+    STREF
+    ENDC
+    PUSHINT 1
+    SENDMSG
+  }>
+  23 => <{
+    PUSHSLICE x{2_}
+    NEWC
+    STSLICECONST x{35DF2E12}
+    XCHG2 s0, s7
+    STGRAMS
+    XCHG2 s0, s5
+    STGRAMS
+    XCHG2 s0, s3
+    STGRAMS
+    STSLICE
+    STSLICE
+    STREF
+    ENDC
+    NEWC
+    STSLICECONST x{C}
+    XCHG s1, s2
+    STSLICE
+    PUSHINT 1
+    UR 98
+    STREF
+    ENDC
+    PUSHINT 1
+    SENDMSG
+  }>
+  24 => <{
+    PUSHSLICE x{2_}
+    NEWC
+    STSLICECONST x{C0D77B54}
+    XCHG2 s0, s7
+    STGRAMS
+    XCHG2 s0, s5
+    STGRAMS
+    XCHG2 s0, s3
+    STGRAMS
+    STSLICE
+    STSLICE
+    STREF
+    ENDC
+    NEWC
+    STSLICECONST x{C}
+    XCHG s1, s2
+    STSLICE
+    PUSHINT 1
+    UR 98
+    STREF
+    ENDC
+    PUSHINT 1
+    SENDMSG
+  }>
+  72157 => <{
+    CALL:<{
+      PUSHINT 0
+      PUSHREF (FC5B2E9F921929F816F4BECFB64830E5702F3296C5D452288470EB799CC11D56)
+      MYADDR
+      PUSHINT 0
+      PUSHINT 0
+      NEWC
+      ROT
+      STVARUINT32
+      STSLICECONST x{00}
+      SWAP
+      STVARUINT32
+      STSLICECONST x{00}
+      ENDC
+      PUSHNULL
+      XCHG s0, s2
+      NEWC
+      STSLICE
+      XCHG s1, s5
+      STSLICE
+      STSLICECONST x{00}
+      XCHG s1, s4
+      STREF
+      XCHG s1, s3
+      STDICT
+      ENDC
+      PUSHINT 130
+      PUSHINT 8
+      MYADDR
+      XCHG s4, s5
+      PUSHINT 131
+    }>
+    PUSHINT 130
+    XCHG2 s0, s4
+    EQUAL
+    IF:<{
+      PUSHINT 131
+      PUSH s3
+      EQUAL
+      IF:<{
+        PUXC2 s1, s4, s3
+        2DUP
+        HASHCU
+        SWAP
+        HASHCU
+        2SWAP
+        CDEPTH
+        SWAP
+        CDEPTH
+        PUSH s4
+        LSHIFT 10
+        PUSHINT 33784224
+        ADD
+        NEWC
+        STU 32
+        STU 16
+        STU 16
+        STU 256
+        STU 256
+        PUSHINT 1
+        HASHEXT 0
+        NIP
+      }>ELSE<{
+        XCHG2 s4, s3
+        2DUP
+        HASHCU
+        SWAP
+        HASHCU
+        2SWAP
+        CDEPTH
+        SWAP
+        CDEPTH
+        NEWC
+        STSLICECONST x{020134}
+        STU 16
+        STU 16
+        STU 256
+        STU 256
+        PUSHINT 1
+        HASHEXT 0
+        XCHG s2, s3
+      }>
+    }>ELSE<{
+      POP s4
+      XCHG s0, s2
+      HASHCU
+    }>
+    PUSHINT 131
+    ROT
+    EQUAL
+    IF:<{
+      PUSHPOW2 8
+      PUSH s2
+      SUB
+      POW2
+      DEC
+      AND
+      PUSHPOW2 8
+      PUSH s2
+      SUB
+      XCHG s1, s3
+      PUSHINT 11
+      XCHG2 s0, s3
+      SDSUBSTR
+      NEWC
+      STSLICECONST x{9_}
+      XCHG s1, s4
+      STI 8
+      XCHG s1, s3
+      STSLICE
+      ROT
+      STUX
+    }>ELSE<{
+      BLKDROP2 2, 1
+      NEWC
+      STSLICECONST x{9_}
+      XCHG s1, s2
+      STI 8
+      STU 256
+    }>
+    ENDC
+    CTOS
+  }>
+  81689 => <{
+    PUSH c4
+    CTOS
+    LDREF
+    LDREF
+    LDREF
+    LDDICT
+    SDBEGINSQ x{2_}
+    IF:<{
+      PUSHINT 149
+    }>ELSE<{
+      SDBEGINSQ x{6_}
+      IF:<{
+        LDMSGADDR
+        NIP
+        PUSHINT 150
+      }>ELSE<{
+        SDBEGINSQ x{A_}
+        IFNOTJMP:<{
+          THROW 63
+        }>
+        PUSHINT 151
+      }>
+    }>
+    SWAP
+    LDI 1
+    LDI 1
+    LDGRAMS
+    LDGRAMS
+    LDGRAMS
+    DROP
+    XCHG s0, s9
+    CTOS
+    LDMSGADDR
+    LDMSGADDR
+    LDMSGADDR
+    NIP
+    LDU 16
+    LDU 16
+    NIP
+    LDDICT
+    NIP
+    LDDICT
+    NIP
+    SDBEGINSQ x{2_}
+    IFNOT:<{
+      SDBEGINSQ x{6_}
+      IFNOT:<{
+        SDBEGINSQ x{A_}
+        IFNOTJMP:<{
+          THROW 63
+        }>
+      }>
+    }>
+    LDDICT
+    NIP
+    LDDICT
+    NIP
+    ENDS
+    XCHG s0, s10
+    CTOS
+    LDGRAMS
+    LDGRAMS
+    LDGRAMS
+    LDGRAMS
+    LDVARUINT32
+    LDVARUINT32
+    ENDS
+    XCHG s0, s14
+    CTOS
+    LDMSGADDR
+    NIP
+    LDDICT
+    LDDICT
+    LDDICT
+    ENDS
+    PUSHINT 149
+    PUSH s15
+    EQUAL
+    IF:<{
+      POP s14
+      PUSHINT 0
+    }>ELSE<{
+      PUSHINT 150
+      XCHG2 s0, s15
+      EQUAL
+      IF:<{
+        PUSHINT 1
+      }>ELSE<{
+        PUSHINT 2
+      }>
+    }>
+    XCHG s0, s18
+    XCHG s0, s13
+    XCHG s0, s17
+    XCHG s0, s13
+    XCHG s0, s12
+    XCHG s0, s16
+    XCHG s0, s12
+    XCHG s9, s15
+    XCHG s8, s14
+    XCHG3 s13, s12, s0
+    XCHG s8, s11
+    XCHG s2, s10
+    XCHG3 s9, s1, s8
+    XCHG s0, s7
+    XCHG s0, s6
+    XCHG s0, s5
+    XCHG s0, s4
+    XCHG3 s3, s1, s3
+  }>
+  112421 => <{
+    PUSH c4
+    CTOS
+    LDREF
+    NIP
+    LDREF
+    NIP
+    LDREF
+    NIP
+    SKIPDICT
+    SDBEGINSQ x{2_}
+    IFNOT:<{
+      SDBEGINSQ x{6_}
+      IF:<{
+        LDMSGADDR
+        NIP
+      }>ELSE<{
+        SDBEGINSQ x{A_}
+        IFNOTJMP:<{
+          THROW 63
+        }>
+      }>
+    }>
+    LDU 2
+    NIP
+    LDGRAMS
+    LDGRAMS
+    LDGRAMS
+    DROP
+    PUSH s2
+    GTINT 0
+    IF:<{
+      XCPU2 s1, s3, s2
+      MULDIV
+      XCHG3 s1, s3, s3
+      MULDIV
+    }>ELSE<{
+      BLKDROP 4
+      PUSHINT 0
+      DUP
+    }>
+  }>
+}
+THROWARG 11
