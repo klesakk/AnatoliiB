@@ -490,6 +490,49 @@ def buy_curve(conn, cfg, wallet_id, mint, nano, slip_bps=0):
     return {"hash": h, "wallet": row["address"], "filled": got, "out_raw": got}
 
 
+CURVE_SELL = 0xcc1a97af
+
+
+def sell_curve(conn, cfg, wallet_id, mint, nano, slip_bps=0):
+    """Продажа по кривой stonks.pump: transfer 0xcc1a97af на свой jetton-кошелёк."""
+    from pytoniq_core import Address, begin_cell
+
+    row, phrase = _phrase(conn, cfg, wallet_id)
+    if (row["chain"] or "sol") != "ton":
+        raise SwapError("кошелёк не TON")
+    nano = int(nano)
+    if nano <= 0:
+        raise SwapError("нулевой объём")
+    try:
+        have_tk = token_balance(row["address"], mint)
+    except Exception:
+        have_tk = 0
+    if have_tk < nano:
+        raise SwapError("мало жетонов: %d, нужно %d" % (have_tk, nano))
+    value = 80_000_000
+    have = int(ton.balance(row["address"]) * NANO)
+    if have < value + 5_000_000:
+        raise SwapError("мало TON: %.4f, нужно %.4f" % (have / NANO, (value + 5_000_000) / NANO))
+    jw = jetton_wallet(row["address"], mint)
+    qid = int(time.time() * 1000) & 0x7FFFFFFFFFFFFFFF
+    body = (begin_cell().store_uint(CURVE_SELL, 32).store_uint(qid, 64)
+            .store_coins(nano).store_address(Address(row["address"]))
+            .store_coins(1).end_cell())
+    h = _send(phrase, row["derivation_index"], jw, value, body,
+              row["version"] or "", reserve=1_000_000)
+    got = have_tk
+    for _ in range(5):
+        time.sleep(2.5)
+        try:
+            got = token_balance(row["address"], mint)
+        except Exception:
+            continue
+        if got < have_tk:
+            break
+    return {"hash": h, "wallet": row["address"], "left_raw": got,
+            "mint": mint, "out_raw": have_tk - got, "min_out": 1}
+
+
 def quote_sell(mint, amount_raw, slip_bps=SLIP_BPS):
     _u = int(slip_bps or 0)
     slip_bps = 500 if _u <= 0 else min(_u, 2000)
@@ -504,6 +547,11 @@ def quote_sell(mint, amount_raw, slip_bps=SLIP_BPS):
 
 
 def sell(conn, cfg, wallet_id, mint, amount_raw, slip_bps=SLIP_BPS):
+    try:
+        if presale_of(mint) == ton.addr_friendly(mint):
+            return sell_curve(conn, cfg, wallet_id, mint, amount_raw, slip_bps)
+    except Exception:
+        pass
     row, phrase = _phrase(conn, cfg, wallet_id)
     if int(amount_raw) <= 0:
         raise SwapError("нулевой объём")
