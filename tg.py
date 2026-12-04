@@ -5609,7 +5609,8 @@ async def _ton_incoming(bot: Bot, tg: int, wid: int, addr: str, mint: str, delta
     def q():
         c = _conn()
         try:
-            r = c.execute("SELECT id, mint, amount_raw, entry_price, spent_lamports FROM positions"
+            r = c.execute("SELECT id, mint, amount_raw, entry_price, spent_lamports,"
+                          " source FROM positions"
                           " WHERE wallet_id = ? AND mint = ? AND status = 'open'"
                           " ORDER BY id DESC LIMIT 1", (wid, mint)).fetchone()
             return dict(r) if r else None
@@ -5647,7 +5648,10 @@ async def _ton_incoming(bot: Bot, tg: int, wid: int, addr: str, mint: str, delta
     except Exception:
         ex = {}
     w_txt = f"~{worth:.6f} TON" if worth > 0 else "<i>цена ещё не проиндексирована</i>"
-    cap = (f"{em('drop', '💧')} <b>получено · {sym}</b>\n{DIV}\n"
+    _src = ((pos.get("source") if pos else "") or "")
+    _lbl = (" · <i>снайп</i>" if _src == "снайп"
+            else " · <i>копия</i>" if _src else "")
+    cap = (f"{em('drop', '💧')} <b>получено · {sym}</b>{_lbl}\n{DIV}\n"
            f"<b>+{tok:,.4f} {sym}</b> · {w_txt}\n")
     if pid:
         p_txt = f"{pnl:+.2f}%" if pnl is not None else "—"
@@ -5663,7 +5667,7 @@ async def _ton_incoming(bot: Bot, tg: int, wid: int, addr: str, mint: str, delta
         cap += "📊 " + " · ".join(bits) + "\n"
     if int(meta.get("holders") or 0):
         cap += f"👥 {int(meta['holders'])} холдеров\n"
-    cap += f"<code>{short(addr, 6)}</code>"
+    cap += f"<code>{short(mint, 6)}</code>"
     path = ""
     try:
         _cl = []

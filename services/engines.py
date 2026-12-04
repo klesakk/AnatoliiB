@@ -166,8 +166,9 @@ async def _buy_ton(bot, cfg, uid: int, mint: str, nano: int, tag: str,
             got = int(r.get("filled") or r.get("out_raw") or 0)
             c.execute(
                 "INSERT INTO positions (wallet_id, mint, amount_raw, amount_start,"
-                " spent_lamports, spent_start, status) VALUES (?,?,?,?,?,?,'open')",
-                (w["id"], mint, got, got, amt, amt))
+                " spent_lamports, spent_start, status, source)"
+                " VALUES (?,?,?,?,?,?,'open',?)",
+                (w["id"], mint, got, got, amt, amt, tag))
             c.commit()
             pid = c.execute("SELECT last_insert_rowid()").fetchone()[0]
             _bal_drop(w["id"])
