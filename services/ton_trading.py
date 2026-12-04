@@ -408,13 +408,18 @@ _PRESALE = {}
 
 
 def presale_of(mint: str) -> str:
-    if mint in _PRESALE:
-        return _PRESALE[mint]
+    hit = _PRESALE.get(mint)
+    if hit and time.time() - hit[0] < 900:
+        return hit[1]
     out = ""
     cand = []
     try:
         r = requests.get("https://tonapi.io/v2/accounts/%s/events" % mint,
-                         params={"limit": 15}, timeout=8)
+                         params={"limit": 15}, timeout=8, headers=ton._hdr())
+        if r.status_code == 429:
+            time.sleep(0.8)
+            r = requests.get("https://tonapi.io/v2/accounts/%s/events" % mint,
+                             params={"limit": 15}, timeout=8, headers=ton._hdr())
         if r.status_code == 200:
             for e in (r.json() or {}).get("events") or []:
                 for a in e.get("actions") or []:
@@ -432,8 +437,11 @@ def presale_of(mint: str) -> str:
         pass
     for h in cand:
         try:
-            t = requests.get("https://tonapi.io/v2/blockchain/transactions/%s" % h,
-                             timeout=8).json()
+            _r = requests.get("https://tonapi.io/v2/blockchain/transactions/%s" % h,
+                              timeout=8, headers=ton._hdr())
+            if _r.status_code != 200:
+                continue
+            t = _r.json()
             dst = (t.get("in_msg") or {}).get("destination") or {}
         except Exception:
             continue
@@ -447,10 +455,11 @@ def presale_of(mint: str) -> str:
     if not out:
         try:
             bonding_data(mint)
-            out = mint
         except Exception:
-            return out
-    _PRESALE[mint] = out
+            return ""
+        _PRESALE[mint] = (time.time(), mint)
+        return mint
+    _PRESALE[mint] = (time.time(), out)
     return out
 
 
