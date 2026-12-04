@@ -322,7 +322,7 @@ def exit_png(pct: int, pnl_pct: float, spent: float, worth: float, unit: str,
     d.text((w - 64, h - 74), "t.me/pumprdr_bot", font=_f(20, True), fill=acc, anchor="ra")
 
     os.makedirs("data/charts", exist_ok=True)
-    path = os.path.join("data/charts", "exit_%s_%d.png" % ((sym or "x").replace("/", "_"), int(time.time() * 1000)))
+    path = os.path.join("data/charts", "exit_%s_%d.jpg" % ((sym or "x").replace("/", "_"), int(time.time() * 1000)))
     img.save(path)
     return path
 
@@ -545,7 +545,7 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
     d.text((56, 1136), (tag[:24] + "…") if tag else "ton", font=_f(15), fill=(108, 120, 136))
     d.text((w - 56, 1134), "PumpRadar", font=_f(22, True), fill=acc, anchor="ra")
     os.makedirs("data/charts", exist_ok=True)
-    path = os.path.join("data/charts", "exit_%s_%d.png" % ((sym or "x").replace("/", "_"), int(time.time() * 1000)))
+    path = os.path.join("data/charts", "exit_%s_%d.jpg" % ((sym or "x").replace("/", "_"), int(time.time() * 1000)))
     img.save(path)
     return path
 
@@ -784,7 +784,7 @@ def pos_png(pnl_pct: float, spent: float, tokens: float, unit: str, sym: str, si
     d.text((56, 1080), (tag[:26] + "…") if tag else "ton", font=_f(15), fill=(108, 120, 136))
     d.text((w - 56, 1078), "PumpRadar", font=_f(22, True), fill=acc, anchor="ra")
     os.makedirs("data/charts", exist_ok=True)
-    path = os.path.join("data/charts", "pos_%s_%d.png" % ((sym or "x").replace("/", "_"), int(time.time() * 1000)))
+    path = os.path.join("data/charts", "pos_%s_%d.jpg" % ((sym or "x").replace("/", "_"), int(time.time() * 1000)))
     img.save(path)
     return path
 
