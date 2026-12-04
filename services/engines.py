@@ -130,6 +130,10 @@ async def _buy_ton(bot, cfg, uid: int, mint: str, nano: int, tag: str,
             except Exception as e:
                 return ("limit", str(e)[:90])
             slip = 1000 if liq and liq < 1000 else 500
+            try:
+                base = TT.token_balance(w["address"], mint)
+            except Exception:
+                base = 0
             if dex == "stonks-pump":
                 print("buy curve", mint[:10], amt, flush=True)
                 r = TT.buy_curve(c, cfg, w["id"], mint, amt, slip)
@@ -164,6 +168,15 @@ async def _buy_ton(bot, cfg, uid: int, mint: str, nano: int, tag: str,
                 else:
                     r = TT.buy(c, cfg, w["id"], mint, amt, slip)
             got = int(r.get("filled") or r.get("out_raw") or 0)
+            if got <= 0:
+                for _ in range(3):
+                    time.sleep(1.2)
+                    try:
+                        got = TT.token_balance(w["address"], mint) - base
+                    except Exception:
+                        got = 0
+                    if got > 0:
+                        break
             c.execute(
                 "INSERT INTO positions (wallet_id, mint, amount_raw, amount_start,"
                 " spent_lamports, spent_start, status, source)"

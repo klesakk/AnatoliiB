@@ -4176,14 +4176,23 @@ async def pos_metrics(uid: int, pid: int, tf: str = "15"):
     meta, usd, ex = await asyncio.gather(_meta(), _usd(), _ex())
     px = float(ex.get("price") or 0)
     bal = 0.0
-    dec = int(pos.get("token_decimals") or meta.get("decimals") or 9)
+    dec = int(meta.get("decimals") or pos.get("token_decimals") or 9)
     spent = int(pos["spent_lamports"] or 0) / LAMPORTS
     tok = int(pos["amount_raw"] or 0) / (10 ** dec)
-    if usd and px:
+    worth = 0.0
+    try:
+        worth = float(await asyncio.to_thread(Pos.current_value, None, pos))
+    except Exception:
+        worth = 0.0
+    if worth <= 0 and usd and px:
         worth = (tok * px / usd) * 0.975
-    else:
+    if worth <= 0:
         worth = spent
-    pnl = ((worth - spent) / spent * 100) if spent else 0.0
+    try:
+        gross = float(await asyncio.to_thread(Pos.current_gross, None, pos))
+    except Exception:
+        gross = 0.0
+    pnl = ((gross - spent) / spent * 100) if (spent and gross > 0) else 0.0
     data = []
     closes = []
     if time.time() - (_CLOSES.get("_at:" + mint) or 0) > 45:
