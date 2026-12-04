@@ -528,6 +528,8 @@ def _lite():
     with _LITE_LOCK:
         if _LITE.get("cli") is not None:
             return _LITE["loop"], _LITE["cli"]
+        import logging
+        logging.getLogger("LiteClient").setLevel(logging.WARNING)
         from pytoniq import LiteClient
         loop = asyncio.new_event_loop()
         threading.Thread(target=loop.run_forever, daemon=True).start()

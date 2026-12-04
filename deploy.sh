@@ -7,3 +7,5 @@ systemctl restart pumprdr
 sleep 4
 systemctl is-active pumprdr
 journalctl -u pumprdr -n 8 --no-pager
+
+systemctl restart pumprdr

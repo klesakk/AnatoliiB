@@ -54,7 +54,10 @@ def _chain(row) -> str:
 def current_value(rpc, row) -> float:
     if _chain(row) == "ton":
         try:
-            return TT.quote_sell(row["mint"], int(row["amount_raw"]))["ask_units"] / 1e9
+            amt = int(row["amount_raw"])
+            if TT.is_curve(row["mint"]):
+                return TT.quote_sell_curve(row["mint"], amt)["net"] / 1e9
+            return TT.quote_sell(row["mint"], amt)["ask_units"] / 1e9
         except Exception:
             return 0.0
     return P.sell_preview(rpc, row["mint"], int(row["amount_raw"]))["out_sol"]

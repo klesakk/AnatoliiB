@@ -120,7 +120,7 @@ async def _buy_ton(bot, cfg, uid: int, mint: str, nano: int, tag: str,
             if amt <= 0:
                 return None
             try:
-                bal = int(ton.balance(w["address"]) * NANO)
+                bal = _bal_cached(w["id"], w["address"])
             except Exception:
                 return ("low", 0.0)
             if amt + RESERVE > bal:
@@ -164,6 +164,7 @@ async def _buy_ton(bot, cfg, uid: int, mint: str, nano: int, tag: str,
                 (w["id"], mint, got, got, amt, amt))
             c.commit()
             pid = c.execute("SELECT last_insert_rowid()").fetchone()[0]
+            _bal_drop(w["id"])
             return ("ok", r.get("hash") or r["wallet"], amt, pid)
         finally:
             c.close()
@@ -265,6 +266,30 @@ def _spent(acts: list, tgt: str) -> bool:
     return False
 
 
+import random
+
+_sem = asyncio.Semaphore(4)
+_bal_cache: dict[int, tuple[int, float]] = {}
+
+
+def _bal_cached(wid: int, addr: str, ttl: float = 5.0) -> int:
+    hit = _bal_cache.get(wid)
+    if hit and time.time() - hit[1] < ttl:
+        return hit[0]
+    b = int(ton.balance(addr) * NANO)
+    _bal_cache[wid] = (b, time.time())
+    return b
+
+
+def _bal_drop(wid: int) -> None:
+    _bal_cache.pop(wid, None)
+
+
+async def _guarded(*a, **kw):
+    async with _sem:
+        return await _buy_ton(*a, **kw)
+
+
 async def snipe_loop(bot, cfg, slip: int):
     try:
         await asyncio.to_thread(TT.quote_buy,
@@ -296,24 +321,27 @@ async def snipe_loop(bot, cfg, slip: int):
                         info = await asyncio.to_thread(TI.fetch, mint)
                         pair = info.get("pair") or {}
                         liq = float((pair.get("liquidity") or {}).get("usd") or 0) or p["liq"]
+                        bought.add(mint)
                         if pair:
                             kind, _ = TI.verdict(info)
                             if kind == "bad":
                                 continue
+                        jobs = []
                         for uid, u in active.items():
                             if liq < int(u.get("min_liq", 300)):
                                 continue
                             if await asyncio.to_thread(_has_open, cfg, uid, mint):
                                 continue
-                            await _buy_ton(bot, cfg, uid, mint,
-                                           int(u.get("amount", 10_000_000)), "снайп", liq,
-                                           p.get("dex", ""))
-                        bought.add(mint)
+                            jobs.append(_guarded(bot, cfg, uid, mint,
+                                                 int(u.get("amount", 10_000_000)),
+                                                 "снайп", liq, p.get("dex", "")))
+                        if jobs:
+                            await asyncio.gather(*jobs, return_exceptions=True)
                     except Exception as e:
                         print("snipe item:", e)
         except Exception as e:
             print("snipe loop:", e)
-        await asyncio.sleep(25)
+        await asyncio.sleep(4 + random.random())
 
 
 _seen_ev: dict[int, set[str]] = {}
@@ -391,7 +419,7 @@ async def copy_loop(bot, cfg, slip: int):
                         w = _first_ton(c, cl["id"])
                         if not w:
                             return 0
-                        bal = int(ton.balance(w["address"]) * NANO)
+                        bal = _bal_cached(w["id"], w["address"])
                         amt = int(max(0, bal - RESERVE) * pct / 100)
                         return max(0, min(amt, _max_pos(c, cl["id"])))
                     finally:
@@ -406,4 +434,4 @@ async def copy_loop(bot, cfg, slip: int):
                         await _buy_ton(bot, cfg, uid, mint, amt, "копия")
         except Exception as e:
             print("copy loop:", e)
-        await asyncio.sleep(45)
+        await asyncio.sleep(3 + random.random())

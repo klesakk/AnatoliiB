@@ -30,6 +30,7 @@ import services.ai as AI
 import services.trading as T
 import services.ton_trading as TT
 import services.engines as engines
+import services.exits_loop as exits_loop
 import services.i18n as i18n
 import services.admin as A
 
@@ -5880,6 +5881,7 @@ async def main():
     asyncio.create_task(monitor(bot))
     asyncio.create_task(engines.snipe_loop(bot, cfg, SLIP))
     asyncio.create_task(engines.copy_loop(bot, cfg, SLIP))
+    asyncio.create_task(exits_loop.manage_loop(bot, cfg))
     asyncio.create_task(alerts_loop(bot))
     asyncio.create_task(orders_loop(bot))
     await bot.delete_webhook(drop_pending_updates=True)
