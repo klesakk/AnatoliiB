@@ -4133,6 +4133,8 @@ _CHART_AT: dict = {}
 
 
 _EXC: dict = {}
+_METAC: dict = {}
+_USDC = {"v": 0.0, "t": 0.0}
 
 
 async def pos_metrics(uid: int, pid: int, tf: str = "15"):
@@ -4155,10 +4157,15 @@ async def pos_metrics(uid: int, pid: int, tf: str = "15"):
     mint = pos["mint"]
 
     async def _meta():
+        hit = _METAC.get(mint)
+        if hit and time.time() - hit[0] < 90:
+            return hit[1]
         try:
-            return await asyncio.to_thread(TT.token_meta, mint)
+            v = await asyncio.to_thread(TT.token_meta, mint)
         except Exception:
-            return {}
+            v = {}
+        _METAC[mint] = (time.time(), v)
+        return v
 
     async def _px():
         try:
@@ -4167,10 +4174,15 @@ async def pos_metrics(uid: int, pid: int, tf: str = "15"):
             return 0.0
 
     async def _usd():
+        if _USDC["t"] and time.time() - _USDC["t"] < 30:
+            return _USDC["v"]
         try:
-            return float(await asyncio.to_thread(ton.price_usd))
+            v = float(await asyncio.to_thread(ton.price_usd))
         except Exception:
-            return 0.0
+            v = 0.0
+        if v > 0:
+            _USDC["v"], _USDC["t"] = v, time.time()
+        return v
 
     async def _ex():
         hit = _EXC.get(mint)
@@ -4225,15 +4237,21 @@ async def pos_metrics(uid: int, pid: int, tf: str = "15"):
     if time.time() - (_CLOSES.get("_at:" + mint) or 0) > 45:
         try:
             pool = ex.get("pair") or await asyncio.to_thread(CH.resolve, mint, "ton")
-            data = await asyncio.to_thread(CH.candles, pool, tf, 90, "ton") if pool else []
-            if len(data) < 20:
-                def _smp0():
-                    _c0 = _conn()
-                    try:
-                        return Pos.candles_from_samples(_c0, mint, int(tf))
-                    finally:
-                        _c0.close()
-                _s0 = await asyncio.to_thread(_smp0)
+            def _smp0():
+                _c0 = _conn()
+                try:
+                    return Pos.candles_from_samples(_c0, mint, int(tf))
+                finally:
+                    _c0.close()
+            _s0 = await asyncio.to_thread(_smp0)
+            if len(_s0) >= 20:
+                data = _s0
+            else:
+                try:
+                    data = (await asyncio.wait_for(
+                        asyncio.to_thread(CH.candles, pool, tf, 90, "ton"), 2.5)) if pool else []
+                except Exception:
+                    data = []
                 if len(_s0) > len(data):
                     data = _s0
             if not data and spent and tok:
@@ -4552,7 +4570,11 @@ async def _warm(pid: int, tf: str = "15"):
         if _CHART.get(ck) and time.time() - _CHART_AT.get(ck, 0) < 40:
             return
         pool = m["ex"].get("pair") or await asyncio.to_thread(CH.resolve, m["mint"], "ton")
-        data = await asyncio.to_thread(CH.candles, pool, tf, 90, "ton") if pool else []
+        try:
+            data = (await asyncio.wait_for(
+                asyncio.to_thread(CH.candles, pool, tf, 90, "ton"), 2.5)) if pool else []
+        except Exception:
+            data = []
         if len(data) < 20:
             def _smp():
                 _c = _conn()
@@ -4604,7 +4626,11 @@ async def cb_pos_chart(cb: CallbackQuery):
     if not path:
         try:
             pool = m["ex"].get("pair") or await asyncio.to_thread(CH.resolve, m["mint"], "ton")
-            data = await asyncio.to_thread(CH.candles, pool, tf, 90, "ton") if pool else []
+            try:
+                data = (await asyncio.wait_for(
+                    asyncio.to_thread(CH.candles, pool, tf, 90, "ton"), 2.5)) if pool else []
+            except Exception:
+                data = []
             if len(data) < 20:
                 def _smp():
                     _c = _conn()
