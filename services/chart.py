@@ -403,6 +403,7 @@ def _num(v: float) -> str:
 
 def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: float = 0.0,
               spent: float = 0.0, worth: float = 0.0, w: int = 1000, h: int = 760,
+              sig: str = "",
               info: dict = None, tz: int = 180, tokens: float = 0.0) -> str:
     import os
     from PIL import ImageDraw, ImageFilter
@@ -434,8 +435,17 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
         d.text((w - 40, 92), "в позиции %s" % _num(tokens), font=_f(16, True), fill=(206, 218, 232), anchor="ra")
 
     cs = [x for x in list(data or [])[-120:] if isinstance(x, dict) and x.get("c")]
+    if not cs and cur and entry:
+        cs = [{"o": entry, "h": entry, "l": entry, "c": entry},
+              {"o": cur, "h": cur, "l": cur, "c": cur}]
+    if 1 < len(cs) < 8:
+        _a, _b = float(cs[0]["c"]), float(cs[-1]["c"])
+        _n = 24
+        cs = [dict(o=_a + (_b - _a) * _k / (_n - 1), h=_a + (_b - _a) * _k / (_n - 1),
+                   l=_a + (_b - _a) * _k / (_n - 1), c=_a + (_b - _a) * _k / (_n - 1))
+              for _k in range(_n)]
     vals = [float(c["c"]) for c in cs]
-    if len(vals) > 2:
+    if len(vals) >= 2:
         sv = sorted(vals)
         lo = sv[max(0, int(len(sv) * 0.02) - 1)]
         hi = sv[min(len(sv) - 1, int(len(sv) * 0.98))]
@@ -595,23 +605,6 @@ def _kf2(v):
     if v >= 1e3:
         return "%.1fK" % (v / 1e3)
     return "%.0f" % v
-
-
-def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: float = 0.0,
-              spent: float = 0.0, worth: float = 0.0, w: int = 1000, h: int = 1180,
-              info: dict = None, tz: int = 180, tokens: float = 0.0) -> str:
-    """График позиции тем же рендером, что и карточка позиции."""
-    closes = [float(c["c"]) for c in (data or []) if isinstance(c, dict) and c.get("c")]
-    if 1 < len(closes) < 8:
-        _n = 24
-        _a, _b = closes[0], closes[-1]
-        closes = [_a + (_b - _a) * _k / (_n - 1) for _k in range(_n)]
-    lbl = {"5": "5м", "15": "15м", "60": "1ч", "240": "6ч"}.get(tf, str(tf) + "м")
-    inf = dict(info or {})
-    return pos_png(pnl, spent, tokens, "TON", sym, "",
-                   name=lbl, entry_px=entry, price_px=cur, chart=closes,
-                   dur=inf.pop("dur", ""), info=inf, worth=worth, tz=tz,
-                   w=1000, h=1180)
 
 
 def _hms(tz: int = 180) -> str:
