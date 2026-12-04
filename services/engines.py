@@ -399,7 +399,8 @@ async def snipe_loop(bot, cfg, slip: int):
                                 continue
                             if await asyncio.to_thread(_has_open, cfg, uid, mint):
                                 continue
-                            if await asyncio.to_thread(_open_count, cfg, uid) >= MAX_OPEN:
+                            _cap = int(u.get("max_open") or 0)
+                            if _cap and await asyncio.to_thread(_open_count, cfg, uid) >= _cap:
                                 continue
                             jobs.append(_guarded(bot, cfg, uid, mint,
                                                  int(u.get("amount", 10_000_000)),

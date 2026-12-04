@@ -663,7 +663,8 @@ def _save_json(path: str, data: dict):
 def snipe_cfg(uid: int) -> dict:
     d = _load_json(SNIPE_PATH).get(str(uid)) or {}
     return {"on": bool(d.get("on")), "min_liq": int(d.get("min_liq", 300)),
-            "amount": int(d.get("amount", 10_000_000))}
+            "amount": int(d.get("amount", 10_000_000)),
+            "max_open": int(d.get("max_open", 0))}
 
 def copy_cfg(uid: int) -> dict:
     d = _load_json(COPY_PATH).get(str(uid)) or {}
