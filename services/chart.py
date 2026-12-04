@@ -598,153 +598,16 @@ def _kf2(v):
 
 
 def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: float = 0.0,
-              spent: float = 0.0, worth: float = 0.0, w: int = 1000, h: int = 760,
+              spent: float = 0.0, worth: float = 0.0, w: int = 1000, h: int = 1180,
               info: dict = None, tz: int = 180, tokens: float = 0.0) -> str:
-    import os
-    from PIL import ImageDraw, ImageEnhance, ImageFilter
-    os.makedirs("data/charts", exist_ok=True)
-    acc = (46, 204, 113) if pnl >= 0 else (231, 76, 60)
-    soft = (124, 136, 152)
-    white = (240, 244, 250)
-    img = Image.new("RGB", (w, h), "#080b10")
-    try:
-        _mp = _model()
-        if _mp:
-            _mi = _cover(Image.open(_mp).convert("RGB"), w, h)
-            _mi = ImageEnhance.Brightness(_mi).enhance(0.28)
-            _mi = ImageEnhance.Color(_mi).enhance(1.35)
-            img = Image.blend(img, _mi, 0.88)
-            img = Image.blend(img, Image.new("RGB", (w, h), (5, 8, 13)), 0.42)
-    except Exception:
-        pass
-    glow = Image.new("RGB", (w, h), (0, 0, 0))
-    ImageDraw.Draw(glow).ellipse([-240, -300, w + 240, 300], fill=tuple(int(c * 0.30) for c in acc))
-    img = Image.blend(img, glow.filter(ImageFilter.GaussianBlur(170)), 0.55)
-    d = ImageDraw.Draw(img)
-    d.rectangle([0, 0, 7, h], fill=acc)
-    d.rectangle([0, 0, w, 108], fill="#0b1119")
-
-    _px = _pxf
-    head = ("%s/TON" % (sym or "?"))[:20]
-    lbl = {"5": "5м", "15": "15м", "60": "1ч", "240": "6ч"}.get(tf, tf + "м")
-    d.text((40, 22), head, font=_f(40, True), fill=white)
-    tw = d.textlength(head, font=_f(40, True))
-    d.rounded_rectangle([40 + tw + 14, 30, 40 + tw + 34 + d.textlength(lbl, font=_f(19, True)), 64],
-                        radius=8, fill="#16202c")
-    d.text((40 + tw + 24, 33), lbl, font=_f(19, True), fill=soft)
-    d.ellipse([40, 78, 50, 88], fill=acc)
-    d.text((58, 70), "LIVE", font=_f(15, True), fill=acc)
-    d.text((w - 40, 22), "%+.2f%%" % pnl, font=_f(46, True), fill=acc, anchor="ra")
-    d.text((w - 40, 70), "потрачено %.4f · сейчас %.4f TON" % (spent, worth), font=_f(17), fill=soft, anchor="ra")
-    if tokens:
-        d.text((w - 40, 92), "в позиции %s" % _num(tokens), font=_f(16, True), fill=(206, 218, 232), anchor="ra")
-
-    cs = [x for x in list(data or [])[-120:] if isinstance(x, dict) and x.get("c")]
-    if 1 < len(cs) < 8:
-        _n = 24
-        _o = []
-        for _k in range(_n):
-            _t = _k / (_n - 1) * (len(cs) - 1)
-            _a = int(_t)
-            _b = min(_a + 1, len(cs) - 1)
-            _v = float(cs[_a]["c"]) * (1 - (_t - _a)) + float(cs[_b]["c"]) * (_t - _a)
-            _o.append({"o": _v, "h": _v, "l": _v, "c": _v})
-        cs = _o
-    vals = [float(c["c"]) for c in cs]
-    if len(vals) > 2:
-        sv = sorted(vals)
-        lo = sv[max(0, int(len(sv) * 0.05) - 1)]
-        hi = sv[min(len(sv) - 1, int(len(sv) * 0.95))]
-        if hi <= lo:
-            lo, hi = sv[0], sv[-1]
-        for _v in (cur, entry):
-            if _v and _v > 0:
-                lo = min(lo, _v)
-                hi = max(hi, _v)
-        if hi <= lo:
-            hi = lo * 1.02 or 1.0
-        _min = (lo + hi) / 2 * 0.012
-        if hi - lo < _min:
-            _m = (lo + hi) / 2
-            lo, hi = _m - _min / 2, _m + _min / 2
-        pad = (hi - lo) * 0.09
-        lo -= pad
-        hi += pad
-        x0, x1, y0, y1 = 44, w - 150, 152, 612
-
-        def _y(v):
-            return y1 - max(0.0, min(1.0, (float(v) - lo) / (hi - lo))) * (y1 - y0)
-        for k in range(5):
-            gy = y0 + (y1 - y0) * k / 4
-            for gx in range(x0, x1, 16):
-                d.line([gx, gy, gx + 9, gy], fill="#161e29", width=1)
-            d.text((x1 + 12, gy - 8), _px(hi - (hi - lo) * k / 4), font=_f(15), fill=(96, 108, 124))
-        step = (x1 - x0) / max(1, len(cs) - 1)
-        bw = max(3, min(13, int(step * 0.7)))
-        for i2, c in enumerate(cs):
-            cx = x0 + i2 * step
-            o_ = float(c.get("o") or c["c"]); cl = float(c["c"])
-            h_ = float(c.get("h") or cl); l_ = float(c.get("l") or cl)
-            col = (46, 204, 113) if cl >= o_ else (231, 76, 60)
-            d.line([cx, _y(h_), cx, _y(l_)], fill=col, width=2)
-            top, bot = _y(max(o_, cl)), _y(min(o_, cl))
-            if bot - top < 2:
-                bot = top + 2
-            d.rectangle([cx - bw / 2, top, cx + bw / 2, bot], fill=col)
-        if entry > 0:
-            if lo <= entry <= hi:
-                ey = _y(entry)
-                for gx in range(x0, x1, 16):
-                    d.line([gx, ey, gx + 8, ey], fill=(255, 255, 255, 150), width=2)
-                _el = "вход $%s" % _px(entry)
-                _ew = d.textlength(_el, font=_f(14, True))
-                _ey2 = (ey - 24) if abs(_y(cur) - ey) > 30 else (ey + 6)
-                d.rounded_rectangle([x0 + 2, _ey2 - 2, x0 + 14 + _ew, _ey2 + 19], radius=5, fill="#0e1620")
-                d.text((x0 + 8, _ey2), _el, font=_f(14, True), fill=white)
-            else:
-                el = ("вход $%.8f ↑" if entry > hi else "вход $%.8f ↓") % entry
-                d.rounded_rectangle([x0, y0 - 26, x0 + 182, y0 - 3], radius=6, fill="#101821")
-                d.text((x0 + 9, y0 - 23), el, font=_f(14, True), fill=white)
-        if cur > 0:
-            py = _y(cur)
-            l2 = _px(cur)
-            t2 = d.textlength(l2, font=_f(17, True))
-            d.rounded_rectangle([x1 - t2 - 16, py - 14, x1 + 10, py + 14], radius=6, fill=acc)
-            d.text((x1 - t2 - 4, py - 11), l2, font=_f(17, True), fill=(8, 11, 16))
-        d.line([x0, y1, x1, y1], fill="#1b2230")
-    else:
-        d.text((w / 2, 380), "нет данных по свечам", font=_f(24), fill=soft, anchor="mm")
-
-    inf = info or {}
-    row = []
-    if inf.get("lo24") and inf.get("hi24"):
-        row.append("24ч %.8f – %.8f" % (inf["lo24"], inf["hi24"]))
-    if inf.get("vol24"):
-        row.append("Объём $" + _kf2(inf["vol24"]))
-    if inf.get("liq"):
-        row.append("Ликв $" + _kf2(inf["liq"]))
-    if inf.get("mcap"):
-        row.append("MC $" + _kf2(inf["mcap"]))
-    if inf.get("holders"):
-        row.append("%d холдеров" % int(inf["holders"]))
-    d.line([40, 638, w - 40, 638], fill="#1b2230", width=2)
-    if row:
-        _x = 40
-        for _i, _p in enumerate(row):
-            _lbl, _, _val = _p.partition(" ")
-            d.text((_x, 654), _lbl + " ", font=_f(18), fill=(142, 155, 172))
-            _x += d.textlength(_lbl + " ", font=_f(18))
-            d.text((_x, 654), _val, font=_f(18, True), fill=(230, 238, 250))
-            _x += d.textlength(_val, font=_f(18, True))
-            if _i < len(row) - 1:
-                d.text((_x + 4, 654), "·", font=_f(18), fill=(92, 104, 120))
-                _x += 18
-    d.text((40, 688), "от входа %+.1f%%" % float(inf.get("dist") or 0.0), font=_f(24, True), fill=acc)
-    d.text((40, 724), "t.me/pumprdr_bot", font=_f(16), fill=(104, 116, 132))
-    d.text((w - 40, 724), "PumpRadar · " + _hms(tz), font=_f(16, True), fill=acc, anchor="ra")
-    path = "data/charts/pc_%s_%d.png" % ((sym or "x").replace("/", "_"), int(time.time() * 1000))
-    img.save(path)
-    return path
+    """График позиции тем же рендером, что и карточка позиции."""
+    closes = [float(c["c"]) for c in (data or []) if isinstance(c, dict) and c.get("c")]
+    lbl = {"5": "5м", "15": "15м", "60": "1ч", "240": "6ч"}.get(tf, str(tf) + "м")
+    inf = dict(info or {})
+    return pos_png(pnl, spent, tokens, "TON", sym, "",
+                   name=lbl, entry_px=entry, price_px=cur, chart=closes,
+                   dur=inf.pop("dur", ""), info=inf, worth=worth, tz=tz,
+                   w=1000, h=1180)
 
 
 def _hms(tz: int = 180) -> str:

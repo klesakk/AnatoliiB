@@ -1,28 +1,20 @@
-import pathlib, json
-
-P = pathlib.Path("services/engines.py")
+import pathlib
+P = pathlib.Path("tg.py")
 s = P.read_text(encoding="utf-8")
-old = '''                            if await asyncio.to_thread(_open_count, cfg, uid) >= MAX_OPEN:
-                                continue'''
-assert s.count(old) == 1, "cap"
-s = s.replace(old, '''                            _cap = int(u.get("max_open") or 0)
-                            if _cap and await asyncio.to_thread(_open_count, cfg, uid) >= _cap:
-                                continue''')
+i = s.index("def chart_caption(m) -> str:")
+j = s.index("async def _warm(pid: int")
+new = '''def chart_caption(m) -> str:
+    _d = Pos.ton_delta(m["spent"], m["worth"])
+    _tag = ("🎯 снайп" if m.get("src") == "снайп"
+            else "📡 копия" if m.get("src") else "")
+    head = f"<b>{m['sym']}/TON</b>" + (f" · {_tag}" if _tag else "")
+    return (head + "\\n"
+            f"{em('diamond','💎')} <b>{'+' if _d >= 0 else '−'}{sol_str(abs(_d))} TON</b>"
+            f" · <b>{m['pnl']:+.2f}%</b>\\n"
+            f"<i>обновлено {time.strftime('%H:%M:%S', time.gmtime(time.time() + (m.get('tz') or 180) * 60))}</i>")
+
+
+'''
+s = s[:i] + new + s[j:]
 P.write_text(s, encoding="utf-8")
-
-T = pathlib.Path("tg.py")
-s = T.read_text(encoding="utf-8")
-old = '''    return {"on": bool(d.get("on")), "min_liq": int(d.get("min_liq", 300)),
-            "amount": int(d.get("amount", 10_000_000))}'''
-assert s.count(old) == 1, "snipe_cfg"
-s = s.replace(old, '''    return {"on": bool(d.get("on")), "min_liq": int(d.get("min_liq", 300)),
-            "amount": int(d.get("amount", 10_000_000)),
-            "max_open": int(d.get("max_open", 0))}''')
-T.write_text(s, encoding="utf-8")
-
-F = pathlib.Path("data/snipe.json")
-d = json.loads(F.read_text(encoding="utf-8"))
-for v in d.values():
-    v.setdefault("max_open", 0)
-F.write_text(json.dumps(d, indent=1, ensure_ascii=False), encoding="utf-8")
-print("patched")
+print("caption ok")
