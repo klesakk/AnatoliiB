@@ -115,6 +115,24 @@ def current_gross(rpc, row) -> float:
         return 0.0
 
 
+def current_price_ton(row) -> float:
+    """Маржинальная цена в TON за жетон из кривой: (X/Y) * 10**dec / 1e9."""
+    mint = _get(row, "mint")
+    if not mint:
+        return 0.0
+    try:
+        if not TT.is_curve(mint):
+            return 0.0
+        d = TT.bonding_data(mint)
+        x, y = int(d[1]), int(d[3])
+        if x <= 0 or y <= 0:
+            return 0.0
+        dec = int(_get(row, "token_decimals") or 9)
+        return (x / y) * (10 ** dec) / 1e9
+    except Exception:
+        return 0.0
+
+
 def pnl_pct(rpc, row):
     base = entry_ton(row)
     if base == 0:

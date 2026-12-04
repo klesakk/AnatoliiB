@@ -4173,8 +4173,15 @@ async def pos_metrics(uid: int, pid: int, tf: str = "15"):
         except Exception:
             return 0.0
 
-    meta, usd, ex = await asyncio.gather(_meta(), _usd(), _ex())
-    px = float(ex.get("price") or 0)
+    meta, usd, ex, _p0 = await asyncio.gather(_meta(), _usd(), _ex(), _px())
+    px = float(_p0 or ex.get("price") or 0)
+    if px <= 0:
+        try:
+            _pt = float(await asyncio.to_thread(Pos.current_price_ton, pos))
+        except Exception:
+            _pt = 0.0
+        if _pt > 0 and usd:
+            px = _pt * usd
     bal = 0.0
     dec = int(meta.get("decimals") or pos.get("token_decimals") or 9)
     spent = int(pos["spent_lamports"] or 0) / LAMPORTS
@@ -4485,15 +4492,16 @@ async def _on_err(event):
 
 
 def chart_caption(m) -> str:
-    dist = ((m["px"] - m["entry"]) / m["entry"] * 100) if m["entry"] else 0.0
+    _has = bool(m["entry"] and m["px"])
+    dist = ((m["px"] - m["entry"]) / m["entry"] * 100) if _has else 0.0
     _d = Pos.ton_delta(m["spent"], m["worth"])
     money = (f"{em('diamond','💎')} <b>{'+' if _d >= 0 else '−'}"
              f"{sol_str(abs(_d))} TON</b>")
     return ("<b>%s/TON</b> · <b>%+.2f%%</b>\n%s\n%s\n"
-            "<code>вход     $%s\nцена     $%s\nот входа %+.1f%%</code>\n"
+            "<code>вход     $%s\nцена     $%s\nот входа %s</code>\n"
             "<i>обновлено %s</i>" % (
                 m["sym"], m["pnl"], DIV, money, CH._pxf(m["entry"]), CH._pxf(m["px"]),
-                dist, time.strftime("%H:%M:%S", time.gmtime(time.time() + (m.get("tz") or 180) * 60))))
+                ("%+.1f%%" % dist) if _has else "—", time.strftime("%H:%M:%S", time.gmtime(time.time() + (m.get("tz") or 180) * 60))))
 
 
 async def _warm(pid: int, tf: str = "15"):
