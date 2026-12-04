@@ -16,6 +16,12 @@ RESERVE = 30_000_000
 NATIVE_TON = "EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c"
 
 
+def _save_json(path: str, data: dict) -> None:
+    os.makedirs("data", exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=1)
+
+
 def _load(path: str) -> dict:
     try:
         with open(path, "r", encoding="utf-8") as f:
@@ -436,20 +442,64 @@ async def snipe_loop(bot, cfg, slip: int):
 
 _seen_ev: dict[int, set[str]] = {}
 _seen_tgt: dict[int, str] = {}
+_seen_cur: dict[int, dict] = {}
 
 
-async def _ton_buys(addr: str, seen: set[str]) -> list[str]:
+_PRESALE_MINT = os.path.join("data", "presale_mint.json")
+
+
+def _mint_by_presale(contract: str, tgt: str) -> str:
+    """Минт по контракту пресейла: ищем jetton-перевод обратно на цель."""
+    cache = _load(_PRESALE_MINT)
+    hit = cache.get(contract)
+    if hit:
+        return hit
+    try:
+        d = ton._get(f"/v2/accounts/{ton.raw(contract)}/events", params={"limit": 20}) or {}
+    except Exception:
+        return ""
+    for e in d.get("events") or []:
+        for a in e.get("actions") or []:
+            jt = a.get("JettonTransfer") or {}
+            m = ((jt.get("jetton") or {}).get("address")) or ""
+            rc = ((jt.get("recipient") or {}).get("address")) or ""
+            if not m or not rc:
+                continue
+            try:
+                if ton.raw(rc) != ton.raw(tgt):
+                    continue
+            except Exception:
+                continue
+            try:
+                out = ton.addr_friendly(m)
+            except Exception:
+                continue
+            cache[contract] = out
+            _save_json(_PRESALE_MINT, cache)
+            return out
+    return ""
+
+
+async def _ton_buys(addr: str, seen: set[str], cursor: dict) -> list[str]:
     def get():
-        r = requests.get(f"{TONAPI}/v2/accounts/{addr}/events",
-                         params={"limit": 10}, timeout=10)
-        if r.status_code != 200:
-            print("copy http", r.status_code, flush=True)
-            return []
-        return (r.json() or {}).get("events") or []
+        return ton._get(f"/v2/accounts/{ton.raw(addr)}/events", params={"limit": 20}) or {}
 
-    evs = await asyncio.to_thread(get)
+    try:
+        d = await asyncio.to_thread(get)
+    except Exception as e:
+        print("copy http", repr(e)[:70], flush=True)
+        return []
+    evs = d.get("events") or []
+    base = int(cursor.get("lt") or 0)
+    if evs:
+        top = max(int(e.get("lt") or 0) for e in evs)
+        if top > base:
+            cursor["lt"] = top
     out = []
     for e in evs:
+        lt = int(e.get("lt") or 0)
+        if base and lt <= base:
+            continue
         eid = e.get("event_id")
         if not eid or eid in seen:
             continue
@@ -459,16 +509,27 @@ async def _ton_buys(addr: str, seen: set[str]) -> list[str]:
             continue
         for a in acts:
             js = a.get("JettonSwap") or {}
-            if not js.get("ton_in"):
+            if js.get("ton_in"):
+                m = ((js.get("jetton_master_out") or {}).get("address")) or ""
+                if m:
+                    try:
+                        out.append(ton.addr_friendly(m))
+                    except Exception:
+                        pass
                 continue
-            m = ((js.get("jetton_master_out") or {}).get("address")) or ""
-            if not m:
+            tt = a.get("TonTransfer") or {}
+            src = ((tt.get("sender") or {}).get("address")) or ""
+            dst = tt.get("recipient") or {}
+            if not src or dst.get("is_wallet", True):
                 continue
             try:
-                m = ton.addr_friendly(m)
+                if ton.raw(src) != ton.raw(addr):
+                    continue
             except Exception:
-                pass
-            out.append(m)
+                continue
+            m = await asyncio.to_thread(_mint_by_presale, dst.get("address") or "", addr)
+            if m:
+                out.append(m)
     if len(seen) > 400:
         for _ in range(len(seen) - 200):
             seen.pop()
@@ -488,8 +549,9 @@ async def copy_loop(bot, cfg, slip: int):
                 if _seen_tgt.get(uid) != target:
                     seen.clear()
                     _seen_tgt[uid] = target
+                cur = _seen_cur.setdefault(uid, {})
                 first = not seen
-                mints = await _ton_buys(target, seen)
+                mints = await _ton_buys(target, seen, cur)
                 print("copy", target[:8], len(mints), flush=True)
                 if first:
                     await _say(bot, uid, ("👀 слежу за <code>%s…</code>" + chr(10)
