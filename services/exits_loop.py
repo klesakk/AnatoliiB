@@ -3,6 +3,7 @@ import asyncio
 import random
 
 import db
+import services.positions as Pos
 import services.ton_trading as TT
 
 BPS = 10_000
@@ -12,7 +13,7 @@ POLL = 5.0
 def _open(conn):
     return conn.execute(
         """SELECT p.id, p.mint, p.amount_raw, p.spent_lamports, p.wallet_id,
-                  w.client_id, c.telegram_id,
+                  w.client_id, c.telegram_id, p.token_decimals,
                   l.stop_loss_pct AS sl, l.take_profit_pct AS tp
            FROM positions p
            JOIN wallets w ON w.id = p.wallet_id
@@ -52,12 +53,18 @@ def _once(cfg):
                     net = int(TT.quote_sell(r["mint"], amount)["ask_units"])
                 except Exception:
                     continue
+                gross = net
             else:
                 x, y, tax = d[1], d[3], int(d[5]) * 10
                 if x <= 0 or y <= 0:
                     continue
+                try:
+                    _dec = int(r["token_decimals"] or 9)
+                    Pos.record_price(conn, r["mint"], (x / y) * (10 ** _dec) / 1e9)
+                except Exception:
+                    pass
                 gross = x * amount // (y + amount)
-            net = gross * (BPS - tax) // BPS
+                net = gross * (BPS - tax) // BPS
             why = _why(int(r["spent_lamports"] or 0), gross, sl, tp)
             if not why:
                 continue

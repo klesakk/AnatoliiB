@@ -4233,6 +4233,7 @@ async def pos_metrics(uid: int, pid: int, tf: str = "15"):
            "tok0": (int(pos.get("amount_start") or pos["amount_raw"] or 0) / (10 ** dec)), "sym": (meta.get("symbol") or "").upper() or short(mint, 5),
            "name": meta.get("name") or "", "img": meta.get("image") or "",
            "dec": dec, "tok": tok, "spent": spent, "px": px, "usd": usd,
+           "src": (pos.get("source") or ""),
            "entry": Pos.usd_entry(pos, usd) or ((spent * usd / tok) if tok else 0.0), "worth": worth, "pnl": pnl,
            "closes": closes, "dur": dur, "tz": tz_of(uid), "holders": int(meta.get("holders") or 0),
            "ex": ex, "bal": bal, "lo24": lo24, "hi24": hi24, "ohlc": ohlc}
@@ -4497,11 +4498,18 @@ def chart_caption(m) -> str:
     _d = Pos.ton_delta(m["spent"], m["worth"])
     money = (f"{em('diamond','💎')} <b>{'+' if _d >= 0 else '−'}"
              f"{sol_str(abs(_d))} TON</b>")
-    return ("<b>%s/TON</b> · <b>%+.2f%%</b>\n%s\n%s\n"
-            "<code>вход     $%s\nцена     $%s\nот входа %s</code>\n"
+    _tag = ("🎯 снайп" if m.get("src") == "снайп"
+            else "📡 копия" if m.get("src") else "")
+    head = f"<b>{m['sym']}/TON</b> · <b>{m['pnl']:+.2f}%</b>" + (f" · {_tag}" if _tag else "")
+    return (head + "\n" + DIV + "\n" + money + "\n"
+            "<code>вход      $%s\nцена      $%s\nот входа  %s\n"
+            "в позиции %s TON\nдержим    %s</code>\n"
             "<i>обновлено %s</i>" % (
-                m["sym"], m["pnl"], DIV, money, CH._pxf(m["entry"]), CH._pxf(m["px"]),
-                ("%+.1f%%" % dist) if _has else "—", time.strftime("%H:%M:%S", time.gmtime(time.time() + (m.get("tz") or 180) * 60))))
+                CH._pxf(m["entry"]), CH._pxf(m["px"]),
+                ("%+.1f%%" % dist) if _has else "—",
+                sol_str(m["worth"]), m.get("dur") or "—",
+                time.strftime("%H:%M:%S",
+                              time.gmtime(time.time() + (m.get("tz") or 180) * 60))))
 
 
 async def _warm(pid: int, tf: str = "15"):
@@ -4516,6 +4524,16 @@ async def _warm(pid: int, tf: str = "15"):
             return
         pool = m["ex"].get("pair") or await asyncio.to_thread(CH.resolve, m["mint"], "ton")
         data = await asyncio.to_thread(CH.candles, pool, tf, 90, "ton") if pool else []
+        if len(data) < 20:
+            def _smp():
+                _c = _conn()
+                try:
+                    return Pos.candles_from_samples(_c, m["mint"], int(tf))
+                finally:
+                    _c.close()
+            _s = await asyncio.to_thread(_smp)
+            if len(_s) > len(data):
+                data = _s
         if not data:
             return
         dist = ((m["px"] - m["entry"]) / m["entry"] * 100) if m["entry"] else 0.0
@@ -4554,6 +4572,16 @@ async def cb_pos_chart(cb: CallbackQuery):
         try:
             pool = m["ex"].get("pair") or await asyncio.to_thread(CH.resolve, m["mint"], "ton")
             data = await asyncio.to_thread(CH.candles, pool, tf, 90, "ton") if pool else []
+            if len(data) < 20:
+                def _smp():
+                    _c = _conn()
+                    try:
+                        return Pos.candles_from_samples(_c, m["mint"], int(tf))
+                    finally:
+                        _c.close()
+                _s = await asyncio.to_thread(_smp)
+                if len(_s) > len(data):
+                    data = _s
             if data:
                 dist = ((m["px"] - m["entry"]) / m["entry"] * 100) if m["entry"] else 0.0
                 info = {"lo24": m["lo24"], "hi24": m["hi24"], "vol24": m["ex"].get("vol24"),
