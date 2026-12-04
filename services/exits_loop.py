@@ -39,8 +39,6 @@ def _once(cfg):
     try:
         for r in _open(conn):
             sl, tp = float(r["sl"] or 0), float(r["tp"] or 0)
-            if sl <= 0 and tp <= 0:
-                continue
             amount = int(r["amount_raw"] or 0)
             if amount <= 0:
                 continue
@@ -61,10 +59,13 @@ def _once(cfg):
                 try:
                     _dec = int(r["token_decimals"] or 9)
                     Pos.record_price(conn, r["mint"], (x / y) * (10 ** _dec) / 1e9)
+                    conn.commit()
                 except Exception:
                     pass
                 gross = x * amount // (y + amount)
                 net = gross * (BPS - tax) // BPS
+            if sl <= 0 and tp <= 0:
+                continue
             why = _why(int(r["spent_lamports"] or 0), gross, sl, tp)
             if not why:
                 continue
