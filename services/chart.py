@@ -440,7 +440,9 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
         cs = [{"o": entry, "h": entry, "l": entry, "c": entry},
               {"o": cur, "h": cur, "l": cur, "c": cur}]
     _sparse = len(cs) < 4
-    if 1 < len(cs) < 8:
+    if 1 < len(cs) < 8 and _sparse and cur > 0:
+        cs = [dict(o=cur, h=cur, l=cur, c=cur) for _k in range(24)]
+    elif 1 < len(cs) < 8:
         _a, _b = float(cs[0]["c"]), float(cs[-1]["c"])
         _n = 24
         cs = [dict(o=_a + (_b - _a) * _k / (_n - 1), h=_a + (_b - _a) * _k / (_n - 1),
@@ -466,7 +468,7 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
             gy = y0 + (y1 - y0) * k / 4
             for gx in range(x0, x1, 16):
                 d.line([gx, gy, gx + 9, gy], fill="#161e29", width=1)
-            d.text((x1 + 12, gy - 8), _px(hi - (hi - lo) * k / 4), font=_f(15), fill=(96, 108, 124))
+            d.text((x1 + 26, gy - 8), _px(hi - (hi - lo) * k / 4), font=_f(15), fill=(96, 108, 124))
         step = (x1 - x0) / max(1, len(cs) - 1)
         if _few:
             pts = [(x0 + _i * step, _y(float(_c["c"]))) for _i, _c in enumerate(cs)]
@@ -474,7 +476,7 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
             _yy = int(_top)
             while _yy < y1:
                 _t = (_yy - _top) / max(1.0, y1 - _top)
-                _k = 0.05 + 0.26 * (1.0 - _t)
+                _k = 0.10 + 0.45 * (1.0 - _t)
                 d.rectangle([x0, _yy, x1, min(y1, _yy + 6)],
                             fill=(int(acc[0] * _k) + 5, int(acc[1] * _k) + 7, int(acc[2] * _k) + 9))
                 _yy += 6
@@ -508,7 +510,7 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
                 ey = _y(entry)
                 for gx in range(x0, x1, 16):
                     d.line([gx, ey, gx + 8, ey], fill=(255, 255, 255, 160), width=2)
-                d.text((x1 - 4, ey - 19), "вход $", font=_f(15, True), fill=white, anchor="ra")
+                d.text((x0 + 6, ey - 19), "вход $", font=_f(15, True), fill=white, anchor="la")
             else:
                 el = ("вход $%.8f ↑" if entry > hi else "вход $%.8f ↓") % entry
                 d.rounded_rectangle([x0, y0 - 26, x0 + 182, y0 - 3], radius=6, fill="#101821")
@@ -517,8 +519,8 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
             py = _y(cur)
             l2 = _px(cur)
             t2 = d.textlength(l2, font=_f(17, True))
-            d.rounded_rectangle([x1 - t2 - 16, py - 14, x1 + 10, py + 14], radius=6, fill=acc)
-            d.text((x1 - t2 - 4, py - 11), l2, font=_f(17, True), fill=(8, 11, 16))
+            d.rounded_rectangle([x1 - t2 - 22, py - 14, x1 - 6, py + 14], radius=6, fill=acc)
+            d.text((x1 - t2 - 16, py - 11), l2, font=_f(17, True), fill=(8, 11, 16))
         d.line([x0, y1, x1, y1], fill="#1b2230")
     else:
         d.text((w / 2, 380), "нет данных по свечам", font=_f(24), fill=soft, anchor="mm")
