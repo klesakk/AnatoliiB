@@ -762,7 +762,7 @@ def pos_png(pnl_pct: float, spent: float, tokens: float, unit: str, sym: str, si
                     ey = _y(entry_px)
                     for gx in range(x0, x1, 18):
                         od.line([gx, ey, gx + 9, ey], fill=(255, 255, 255, 150), width=2)
-                    od.text((x1 - 6, ey - 19), "вход", font=_f(15, True), fill=(240, 244, 250), anchor="ra")
+                    od.text((x0 + 10, ey - 19), "вход", font=_f(15, True), fill=(240, 244, 250))
                 else:
                     el = ("вход %.8f ↑" if entry_px > hi else "вход %.8f ↓") % entry_px
                     tw3 = od.textlength(el, font=_f(15, True))
