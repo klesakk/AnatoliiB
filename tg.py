@@ -4534,6 +4534,9 @@ async def _warm(pid: int, tf: str = "15"):
             _s = await asyncio.to_thread(_smp)
             if len(_s) > len(data):
                 data = _s
+        if not data and m["px"] and m["entry"]:
+            data = [{"o": m["entry"], "h": m["entry"], "l": m["entry"], "c": m["entry"]},
+                    {"o": m["entry"], "h": m["px"], "l": m["px"], "c": m["px"]}]
         if not data:
             return
         dist = ((m["px"] - m["entry"]) / m["entry"] * 100) if m["entry"] else 0.0
@@ -4582,6 +4585,9 @@ async def cb_pos_chart(cb: CallbackQuery):
                 _s = await asyncio.to_thread(_smp)
                 if len(_s) > len(data):
                     data = _s
+            if not data and m["px"] and m["entry"]:
+                data = [{"o": m["entry"], "h": m["entry"], "l": m["entry"], "c": m["entry"]},
+                        {"o": m["entry"], "h": m["px"], "l": m["px"], "c": m["px"]}]
             if data:
                 dist = ((m["px"] - m["entry"]) / m["entry"] * 100) if m["entry"] else 0.0
                 info = {"lo24": m["lo24"], "hi24": m["hi24"], "vol24": m["ex"].get("vol24"),

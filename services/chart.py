@@ -601,12 +601,22 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
               spent: float = 0.0, worth: float = 0.0, w: int = 1000, h: int = 760,
               info: dict = None, tz: int = 180, tokens: float = 0.0) -> str:
     import os
-    from PIL import ImageDraw, ImageFilter
+    from PIL import ImageDraw, ImageEnhance, ImageFilter
     os.makedirs("data/charts", exist_ok=True)
     acc = (46, 204, 113) if pnl >= 0 else (231, 76, 60)
     soft = (124, 136, 152)
     white = (240, 244, 250)
     img = Image.new("RGB", (w, h), "#080b10")
+    try:
+        _mp = _model()
+        if _mp:
+            _mi = _cover(Image.open(_mp).convert("RGB"), w, h)
+            _mi = ImageEnhance.Brightness(_mi).enhance(0.28)
+            _mi = ImageEnhance.Color(_mi).enhance(1.35)
+            img = Image.blend(img, _mi, 0.88)
+            img = Image.blend(img, Image.new("RGB", (w, h), (5, 8, 13)), 0.42)
+    except Exception:
+        pass
     glow = Image.new("RGB", (w, h), (0, 0, 0))
     ImageDraw.Draw(glow).ellipse([-240, -300, w + 240, 300], fill=tuple(int(c * 0.30) for c in acc))
     img = Image.blend(img, glow.filter(ImageFilter.GaussianBlur(170)), 0.55)
@@ -630,6 +640,16 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
         d.text((w - 40, 92), "в позиции %s" % _num(tokens), font=_f(16, True), fill=(206, 218, 232), anchor="ra")
 
     cs = [x for x in list(data or [])[-120:] if isinstance(x, dict) and x.get("c")]
+    if 1 < len(cs) < 8:
+        _n = 24
+        _o = []
+        for _k in range(_n):
+            _t = _k / (_n - 1) * (len(cs) - 1)
+            _a = int(_t)
+            _b = min(_a + 1, len(cs) - 1)
+            _v = float(cs[_a]["c"]) * (1 - (_t - _a)) + float(cs[_b]["c"]) * (_t - _a)
+            _o.append({"o": _v, "h": _v, "l": _v, "c": _v})
+        cs = _o
     vals = [float(c["c"]) for c in cs]
     if len(vals) > 2:
         sv = sorted(vals)
