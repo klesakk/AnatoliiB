@@ -51,22 +51,46 @@ def _chain(row) -> str:
         return "sol"
 
 
+def _amt(row) -> int:
+    try:
+        return int(row["amount_raw"] or 0)
+    except (TypeError, ValueError, IndexError, KeyError):
+        return 0
+
+
+def entry_ton(row) -> float:
+    """Сумма входа в TON из spent_lamports. 0.0, если данных нет."""
+    try:
+        return int(row["spent_lamports"] or 0) / 1e9
+    except (TypeError, ValueError, IndexError, KeyError):
+        return 0.0
+
+
 def current_value(rpc, row) -> float:
-    if _chain(row) == "ton":
-        try:
-            amt = int(row["amount_raw"])
-            if TT.is_curve(row["mint"]):
-                return TT.quote_sell_curve(row["mint"], amt)["net"] / 1e9
-            return TT.quote_sell(row["mint"], amt)["ask_units"] / 1e9
-        except Exception:
-            return 0.0
-    return P.sell_preview(rpc, row["mint"], int(row["amount_raw"]))["out_sol"]
+    """Стоимость позиции в TON: кривая, затем Ston, затем Solana."""
+    amt = _amt(row)
+    if amt <= 0:
+        return 0.0
+    mint = row["mint"]
+    try:
+        if TT.is_curve(mint):
+            return TT.quote_sell_curve(mint, amt)["net"] / 1e9
+    except Exception:
+        pass
+    try:
+        return TT.quote_sell(mint, amt)["ask_units"] / 1e9
+    except Exception:
+        pass
+    try:
+        return P.sell_preview(rpc, mint, amt)["out_sol"]
+    except Exception:
+        return 0.0
 
 
 def pnl_pct(rpc, row):
-    base = row["spent_lamports"] / 1e9
+    base = entry_ton(row)
     if base == 0:
-        return 0.0
+        return None
     v = current_value(rpc, row)
     if not v:
         return None

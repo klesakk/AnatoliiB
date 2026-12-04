@@ -5608,7 +5608,7 @@ async def _ton_incoming(bot: Bot, tg: int, wid: int, addr: str, mint: str, delta
     def q():
         c = _conn()
         try:
-            r = c.execute("SELECT id, entry_price, spent_lamports FROM positions"
+            r = c.execute("SELECT id, mint, amount_raw, entry_price, spent_lamports FROM positions"
                           " WHERE wallet_id = ? AND mint = ? AND status = 'open'"
                           " ORDER BY id DESC LIMIT 1", (wid, mint)).fetchone()
             return dict(r) if r else None
@@ -5624,18 +5624,27 @@ async def _ton_incoming(bot: Bot, tg: int, wid: int, addr: str, mint: str, delta
         usd = float(await asyncio.to_thread(ton.price_usd))
     except Exception:
         usd = 0.0
-    worth = (tok * px / usd) if usd else 0.0
-    spent = (int(pos["spent_lamports"] or 0) / LAMPORTS) if pos else 0.0
+    worth = 0.0
+    if pos:
+        try:
+            worth = float(await asyncio.to_thread(Pos.current_value, None, pos))
+        except Exception:
+            worth = 0.0
+    if worth <= 0 and usd and px > 0:
+        worth = tok * px / usd
+    spent = Pos.entry_ton(pos) if pos else 0.0
     entry = float(pos["entry_price"] or 0) if pos else 0.0
-    pnl = ((worth - spent) / spent * 100) if spent else 0.0
+    pnl = ((worth - spent) / spent * 100) if (spent and worth > 0) else None
     try:
         ex = await asyncio.to_thread(TI.extra, mint)
     except Exception:
         ex = {}
+    w_txt = f"~{worth:.6f} TON" if worth > 0 else "<i>цена ещё не проиндексирована</i>"
     cap = (f"{em('drop', '💧')} <b>получено · {sym}</b>\n{DIV}\n"
-           f"<b>+{tok:,.4f} {sym}</b> · ~{worth:.6f} TON\n")
+           f"<b>+{tok:,.4f} {sym}</b> · {w_txt}\n")
     if pid:
-        cap += f"позиция #{pid} · PnL <b>{pnl:+.2f}%</b>\n"
+        p_txt = f"{pnl:+.2f}%" if pnl is not None else "—"
+        cap += f"позиция #{pid} · PnL <b>{p_txt}</b>\n"
     bits = []
     if ex.get("mcap"):
         bits.append("MC $%s" % _kfmt(ex["mcap"]))
