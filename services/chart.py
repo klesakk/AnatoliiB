@@ -435,6 +435,7 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
         d.text((w - 40, 92), "в позиции %s" % _num(tokens), font=_f(16, True), fill=(206, 218, 232), anchor="ra")
 
     cs = [x for x in list(data or [])[-120:] if isinstance(x, dict) and x.get("c")]
+    _few = len(cs) < 8
     if not cs and cur and entry:
         cs = [{"o": entry, "h": entry, "l": entry, "c": entry},
               {"o": cur, "h": cur, "l": cur, "c": cur}]
@@ -466,17 +467,25 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
                 d.line([gx, gy, gx + 9, gy], fill="#161e29", width=1)
             d.text((x1 + 12, gy - 8), _px(hi - (hi - lo) * k / 4), font=_f(15), fill=(96, 108, 124))
         step = (x1 - x0) / max(1, len(cs) - 1)
-        bw = max(3, min(13, int(step * 0.7)))
-        for i2, c in enumerate(cs):
-            cx = x0 + i2 * step
-            o_ = float(c.get("o") or c["c"]); cl = float(c["c"])
-            h_ = float(c.get("h") or cl); l_ = float(c.get("l") or cl)
-            col = (46, 204, 113) if cl >= o_ else (231, 76, 60)
-            d.line([cx, _y(h_), cx, _y(l_)], fill=col, width=2)
-            top, bot = _y(max(o_, cl)), _y(min(o_, cl))
-            if bot - top < 2:
-                bot = top + 2
-            d.rectangle([cx - bw / 2, top, cx + bw / 2, bot], fill=col)
+        if _few:
+            pts = [(x0 + _i * step, _y(float(_c["c"]))) for _i, _c in enumerate(cs)]
+            d.polygon(pts + [(x1, y1), (x0, y1)],
+                      fill=(acc[0] // 4 + 10, acc[1] // 4 + 12, acc[2] // 4 + 16))
+            for _i in range(len(pts) - 1):
+                d.line([pts[_i], pts[_i + 1]], fill=acc, width=3)
+            d.ellipse([pts[-1][0] - 4, pts[-1][1] - 4, pts[-1][0] + 4, pts[-1][1] + 4], fill=acc)
+        else:
+            bw = max(3, min(13, int(step * 0.7)))
+            for i2, c in enumerate(cs):
+                cx = x0 + i2 * step
+                o_ = float(c.get("o") or c["c"]); cl = float(c["c"])
+                h_ = float(c.get("h") or cl); l_ = float(c.get("l") or cl)
+                col = (46, 204, 113) if cl >= o_ else (231, 76, 60)
+                d.line([cx, _y(h_), cx, _y(l_)], fill=col, width=2)
+                top, bot = _y(max(o_, cl)), _y(min(o_, cl))
+                if bot - top < 2:
+                    bot = top + 2
+                d.rectangle([cx - bw / 2, top, cx + bw / 2, bot], fill=col)
         if entry > 0:
             if lo <= entry <= hi:
                 ey = _y(entry)

@@ -1286,8 +1286,16 @@ async def screen_positions(bot: Bot, uid: int, chat_id: int):
         def one(p):
             spent = (p["spent_lamports"] or 0) / LAMPORTS
             try:
-                snap = TI.snapshot(p["mint"])
-                cur = snap.get("price") or 0
+                cur = 0.0
+                try:
+                    _pt = Pos.current_price_ton(p)
+                except Exception:
+                    _pt = 0.0
+                if _pt > 0 and _usd:
+                    cur = _pt * _usd
+                else:
+                    snap = TI.snapshot(p["mint"])
+                    cur = snap.get("price") or 0
                 ent = float(p["entry_price"] or 0)
                 if not ent:
                     ent = Pos.entry_price(p["spent_lamports"], p["amount_raw"],
@@ -4124,6 +4132,9 @@ _OHLC: dict = {}
 _CHART_AT: dict = {}
 
 
+_EXC: dict = {}
+
+
 async def pos_metrics(uid: int, pid: int, tf: str = "15"):
     key = "%d:%s" % (pid, tf)
     hit = _METRICS.get(key)
@@ -4162,10 +4173,15 @@ async def pos_metrics(uid: int, pid: int, tf: str = "15"):
             return 0.0
 
     async def _ex():
+        hit = _EXC.get(mint)
+        if hit and time.time() - hit[0] < 45:
+            return hit[1]
         try:
-            return await asyncio.to_thread(TI.extra, mint)
+            v = await asyncio.to_thread(TI.extra, mint)
         except Exception:
-            return {}
+            v = {}
+        _EXC[mint] = (time.time(), v)
+        return v
 
     async def _bal():
         try:
@@ -4173,8 +4189,8 @@ async def pos_metrics(uid: int, pid: int, tf: str = "15"):
         except Exception:
             return 0.0
 
-    meta, usd, ex, _p0 = await asyncio.gather(_meta(), _usd(), _ex(), _px())
-    px = float(_p0 or ex.get("price") or 0)
+    meta, usd, ex = await asyncio.gather(_meta(), _usd(), _ex())
+    px = float(ex.get("price") or 0)
     if px <= 0:
         try:
             _pt = float(await asyncio.to_thread(Pos.current_price_ton, pos))
