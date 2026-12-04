@@ -4244,7 +4244,7 @@ async def pos_metrics(uid: int, pid: int, tf: str = "15"):
                 finally:
                     _c0.close()
             _s0 = await asyncio.to_thread(_smp0)
-            if len(_s0) >= 20:
+            if len(_s0) >= 2:
                 data = _s0
             else:
                 try:
