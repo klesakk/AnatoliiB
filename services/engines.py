@@ -213,14 +213,14 @@ async def _buy_ton(bot, cfg, uid: int, mint: str, nano: int, tag: str,
 
 
 TONCENTER_TX = "https://toncenter.com/api/v3/transactions"
-PUMP_BUY_OP = "0xcc1a97ae"
+PUMP_MASTER = "0:A35F5CA51041DC966A8DA5B9ACB9E661E2464CB6F75485166E2CB70043050E23"
 
 
 def _pump_feed() -> list[dict]:
-    """Свежие покупки по кривой stonks.pump: account транзакции — сам минтинт."""
+    """Новые токены stonks.pump: исходящие деплои мастера — адреса новых минтинтов."""
     try:
         r = requests.get(TONCENTER_TX,
-                         params={"opcode": PUMP_BUY_OP, "limit": 20, "sort": "desc"},
+                         params={"account": PUMP_MASTER, "limit": 20, "sort": "desc"},
                          timeout=8, headers={"Accept": "application/json"})
         if r.status_code != 200:
             print("pump feed", r.status_code, flush=True)
@@ -231,17 +231,19 @@ def _pump_feed() -> list[dict]:
         return []
     out, dedup = [], set()
     for t in rows:
-        raw = t.get("account") or ""
-        if not raw or raw in dedup:
-            continue
-        dedup.add(raw)
-        try:
-            mint = ton.addr_friendly(raw)
-        except Exception:
-            continue
-        if not mint or mint == NATIVE_TON:
-            continue
-        out.append({"mint": mint, "liq": 0.0, "dex": "stonks-pump"})
+        for o in t.get("out_msgs") or []:
+            d = o.get("destination") or {}
+            raw = d.get("address") if isinstance(d, dict) else d
+            if not raw or raw in dedup:
+                continue
+            dedup.add(raw)
+            try:
+                mint = ton.addr_friendly(raw)
+            except Exception:
+                continue
+            if not mint or mint == NATIVE_TON:
+                continue
+            out.append({"mint": mint, "liq": 0.0, "dex": "stonks-pump"})
     return out
 
 
@@ -361,8 +363,7 @@ async def snipe_loop(bot, cfg, slip: int):
                         for _k in sorted(seen, key=seen.get)[:2000]:
                             seen.pop(_k, None)
                     try:
-                        if not await asyncio.to_thread(TT.is_curve, mint):
-                            continue
+                        await asyncio.to_thread(TT.bonding_data, mint)
                     except Exception:
                         continue
                     try:
