@@ -5786,10 +5786,21 @@ async def _ton_incoming(bot: Bot, tg: int, wid: int, addr: str, mint: str, delta
         ex = {}
     w_txt = f"~{worth:.6f} TON" if worth > 0 else "<i>цена ещё не проиндексирована</i>"
     _src = ((pos.get("source") if pos else "") or "")
-    _lbl = (" · <i>снайп</i>" if _src == "снайп"
-            else " · <i>копия</i>" if _src else "")
-    cap = (f"{em('drop', '💧')} <b>получено · {sym}</b>{_lbl}\n{DIV}\n"
-           f"<b>+{tok:,.4f} {sym}</b> · {w_txt}\n")
+    if _src == "копия":
+        _head = f"{em('star', '📡')} <b>копия сделки · {sym}</b>"
+        _lead = "сделка кошелька-источника повторена"
+        _card, _acc, _glow = "КОПИЯ", (120, 200, 255), (24, 44, 66)
+    elif _src == "снайп":
+        _head = f"{em('rocket', '🎯')} <b>снайп · {sym}</b>"
+        _lead = "свежий минт поймал фильтр"
+        _card, _acc, _glow = "СНАЙП", (240, 196, 118), (66, 50, 24)
+    else:
+        _head = f"{em('drop', '💧')} <b>зачисление · {sym}</b>"
+        _lead = "токен пришёл на кошелёк"
+        _card, _acc, _glow = "ПОЛУЧЕНО", (240, 196, 118), (66, 50, 24)
+    cap = (f"{_head}\n{DIV}\n"
+           f"<b>+{tok:,.4f} {sym}</b> · {w_txt}\n"
+           f"<i>{_lead}</i>\n")
     if pid:
         p_txt = f"{pnl:+.2f}%" if pnl is not None else "—"
         cap += f"позиция #{pid} · PnL <b>{p_txt}</b>\n"
@@ -5815,7 +5826,8 @@ async def _ton_incoming(bot: Bot, tg: int, wid: int, addr: str, mint: str, delta
         path = await asyncio.to_thread(CH.alert_png, sym, px, float(ex.get("ch1h") or 0),
                                        _kfmt(ex.get("mcap") or 0), _kfmt(ex.get("liq") or 0),
                                        ("%+.1f%%" % float(ex["ch1h"])) if ex.get("ch1h") else "",
-                                       str(meta.get("holders") or ""), addr, _cl)
+                                       str(meta.get("holders") or ""), addr, _cl,
+                                       _card, _acc, _glow)
     except Exception:
         path = ""
     if pid:

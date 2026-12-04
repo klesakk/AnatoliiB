@@ -69,8 +69,34 @@ def _esc(v) -> str:
     return str(v or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def _fail(tag: str, head: str, why: str) -> str:
-    return f"⚠️ <b>{tag} не прошёл</b>\n{DIVS}\n{head}\n<i>{_esc(why)}</i>"
+def _human(why: str) -> str:
+    w = (why or "").lower()
+    if "duplicate" in w or "дубликат" in w:
+        return "сеть уже приняла это сообщение"
+    if "мало ton" in w:
+        return "не хватает TON на сделку и газ"
+    if "timeout" in w or "таймаут" in w:
+        return "нода не ответила вовремя"
+    if "пресейл" in w:
+        return "не удалось определить контракт кривой"
+    if "жетоны не пришли" in w:
+        return "токены не пришли, TON вернулся рефандом"
+    if "лимит" in w:
+        return "сработал дневной лимит"
+    if "нет этого токена" in w:
+        return "на кошельке нет токена"
+    if "маршрут" in w:
+        return "пул не даёт маршрут на такой объём"
+    return (why or "причина неизвестна")[:110]
+
+
+def _fail(tag: str, head: str, why: str, hint: str = "") -> str:
+    title = "Копия не исполнена" if tag == "копия" else "Снайп не исполнен"
+    out = [f"⚠️ <b>{title}</b>", DIVS, f"🔻 <b>{_esc(head)}</b>",
+           f"<i>{_esc(_human(why))}</i>"]
+    if hint:
+        out += [DIVS, f"💡 {_esc(hint)}"]
+    return "\n".join(out)
 
 
 def _one_kb(label: str, data: str):
@@ -114,6 +140,7 @@ def _hit_text(tag: str, mint: str, amt: int, info: dict, sig: str) -> str:
 async def _buy_ton(bot, cfg, uid: int, mint: str, nano: int, tag: str,
                    liq: float = 0.0, dex: str = "") -> None:
     def work():
+        nonlocal dex
         c = db.connect(cfg.db_path)
         try:
             cl = c.execute("SELECT * FROM clients WHERE telegram_id = ?", (uid,)).fetchone()
@@ -129,7 +156,7 @@ async def _buy_ton(bot, cfg, uid: int, mint: str, nano: int, tag: str,
                 bal = _bal_cached(w["id"], w["address"])
             except Exception:
                 return ("low", 0.0)
-            if amt + RESERVE > bal:
+            if amt + max(RESERVE, 250_000_000) > bal:
                 return ("low", bal / NANO)
             try:
                 L.check_daily(c, cl["id"], amt)
@@ -206,23 +233,27 @@ async def _buy_ton(bot, cfg, uid: int, mint: str, nano: int, tag: str,
     except Exception as e:
         why = str(e) or repr(e)
         print("buy fail", mint[:10], why[:160], flush=True)
-        await _say(bot, uid, _fail(tag, "сделка не прошла", why[:110]),
+        await _say(bot, uid, _fail(tag, "сделка не прошла", why,
+                                   "проверь баланс и повтори"),
                    _one_kb("меню", "m:main"))
         return
     if not res:
         return
     if res[0] == "nowallet":
         await _say(bot, uid, _fail(tag, "нет TON-кошелька",
+                                   "кошелёк не подключён",
                                    "заведи кошелёк в разделе «Мои кошельки»"),
                    _one_kb("кошельки", "m:wal"))
         return
     if res[0] == "low":
         await _say(bot, uid, _fail(tag, "мало TON",
-                                   f"на балансе {res[1]:.4f}, нужно {int(nano) / NANO:g} + газ"),
+                                   f"на балансе {res[1]:.4f}, нужно {int(nano) / NANO:g} + газ",
+                                   "пополни кошелёк и включи копирование заново"),
                    _one_kb("кошельки", "m:wal"))
         return
     if res[0] == "limit":
-        await _say(bot, uid, _fail(tag, "лимит не пускает", res[1]),
+        await _say(bot, uid, _fail(tag, "лимит не пускает", res[1],
+                                   "подними дневной лимит в разделе «Лимиты»"),
                    _one_kb("лимиты", "m:lim"))
         return
     if res[0] == "skip":

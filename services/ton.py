@@ -344,6 +344,10 @@ def send_boc(boc: bytes) -> str:
                 except Exception:
                     return r.text[:300]
                 return d.get("message_hash") or d.get("hash") or ""
+            if r.status_code == 400 and "duplicate" in r.text.lower():
+                import hashlib
+                return base64.urlsafe_b64encode(
+                    hashlib.sha256(boc).digest()).decode().rstrip("=")
             if r.status_code == 429 or r.status_code >= 500:
                 raise RuntimeError(f"http {r.status_code}")
             raise TonError(f"{r.status_code}: {r.text[:200]}")
