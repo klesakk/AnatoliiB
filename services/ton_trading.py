@@ -1,5 +1,6 @@
 """Торговля на TON через ston.fi v1 (WalletV4R2, отправка через tonapi)."""
 import os
+import asyncio, threading
 import time
 import requests
 from pytoniq import Address, begin_cell
@@ -186,7 +187,14 @@ def _send_v5(phrase, to_addr, value, payload, tk=False, reserve=TON_RESERVE, hav
     return {"wallet": me, "seqno": sq, "hash": ton.send_boc(outer.to_boc(False))}
 
 
-def _pick(phrase, index, version):
+def _pick(phrase, index, version, addr_hint="", have_hint=0):
+    if addr_hint and version:
+        try:
+            a = wallet.ton_address(phrase, index, version)
+        except Exception:
+            a = ""
+        if a and ton.addr_friendly(a) == ton.addr_friendly(addr_hint):
+            return version, a, int(have_hint or 0) or int(ton.balance(a) * NANO)
     order = []
     for v in (version, "v5tk", "v5", "v4r2"):
         if v and v not in order:
@@ -209,8 +217,9 @@ def _pick(phrase, index, version):
     return first
 
 
-def _send(phrase, index, to_addr, value, payload, version="v4r2", reserve=TON_RESERVE):
-    version, me, have = _pick(phrase, index, version)
+def _send(phrase, index, to_addr, value, payload, version="v4r2", reserve=TON_RESERVE,
+          me="", have=0):
+    version, me, have = _pick(phrase, index, version, me, have)
     if have < int(value) + reserve - 1_500_000:
         raise SwapError(f"мало TON: {have / NANO:.4f}")
     if version in ("v5tk", "v5"):
@@ -491,10 +500,111 @@ def buy_curve(conn, cfg, wallet_id, mint, nano, slip_bps=0):
 
 
 CURVE_SELL = 0xcc1a97af
+CURVE_GET = 0x1d388
+SELL_GAS = 62_000_000
+MIN_SELL_VALUE = 74_000_000
 
 
-def sell_curve(conn, cfg, wallet_id, mint, nano, slip_bps=0):
-    """Продажа по кривой stonks.pump: transfer 0xcc1a97af на свой jetton-кошелёк."""
+_LITE_LOCK = threading.Lock()
+_LITE = {"loop": None, "cli": None}
+
+
+def _lite_reset():
+    with _LITE_LOCK:
+        loop, cli = _LITE.get("loop"), _LITE.get("cli")
+        _LITE["loop"], _LITE["cli"] = None, None
+    if loop and cli:
+        try:
+            asyncio.run_coroutine_threadsafe(cli.close(), loop).result(5)
+        except Exception:
+            pass
+        try:
+            loop.call_soon_threadsafe(loop.stop)
+        except Exception:
+            pass
+
+
+def _lite():
+    with _LITE_LOCK:
+        if _LITE.get("cli") is not None:
+            return _LITE["loop"], _LITE["cli"]
+        from pytoniq import LiteClient
+        loop = asyncio.new_event_loop()
+        threading.Thread(target=loop.run_forever, daemon=True).start()
+        cli = LiteClient.from_mainnet_config(trust_level=2, timeout=20)
+        asyncio.run_coroutine_threadsafe(cli.connect(), loop).result(30)
+        _LITE["loop"], _LITE["cli"] = loop, cli
+        return loop, cli
+
+
+def _nums(stack) -> list:
+    out = []
+    for it in stack or []:
+        v = getattr(it, "value", None)
+        if not isinstance(v, int):
+            try:
+                v = int(it)
+            except Exception:
+                v = 0
+        out.append(int(v))
+    return out
+
+
+def run_get(addr: str, method: str, tries: int = 3):
+    """get-метод через liteserver: (exit_code, stack). tonapi на этом геттере не работает."""
+    from pytoniq_core import Address as PAddr
+    last = None
+    for i in range(tries):
+        loop, cli = _lite()
+        try:
+            r = asyncio.run_coroutine_threadsafe(
+                cli.run_get_method(PAddr(addr), method, []), loop).result(20)
+            if isinstance(r, tuple):
+                r = r[-1] if not isinstance(r[0], int) else r[1]
+            return list(r or [])
+        except Exception as e:
+            last = e
+            _lite_reset()
+    raise SwapError("liteserver: %s" % last)
+
+
+_BD = {}
+
+
+def bonding_data(mint: str, ttl: float = 3.0) -> list:
+    hit = _BD.get(mint)
+    if hit and time.time() - hit[0] < ttl:
+        return hit[1]
+    d = _nums(run_get(mint, "get_bonding_data"))
+    if len(d) < 7:
+        raise SwapError("get_bonding_data короткий: %d" % len(d))
+    _BD[mint] = (time.time(), d)
+    return d
+
+
+def quote_sell_curve(mint: str, nano: int, slip_bps: int = 200) -> dict:
+    d = bonding_data(mint)
+    virt_ton, virt_jettons, tax, full_q = d[1], d[3], d[5], d[4]
+    if virt_ton <= 0 or virt_jettons <= 0:
+        raise SwapError("пустые резервы кривой")
+    tax_bps = int(tax) * 10
+    if not 0 <= tax_bps < 10000:
+        raise SwapError("sellTax вне диапазона: %d" % tax_bps)
+    gross = virt_ton * nano // (virt_jettons + nano)
+    net = gross * (10000 - tax_bps) // 10000
+    min_out = net * (10000 - slip_bps) // 10000
+    if min_out <= 0:
+        raise SwapError("котировка в пыль: gross=%d" % gross)
+    return {"gross": gross, "net": net, "min_out": min_out, "full_q": full_q,
+            "value": max(net + SELL_GAS, MIN_SELL_VALUE), "slip": slip_bps}
+
+
+def sell_curve(conn, cfg, wallet_id, mint, nano, slip_bps=200):
+    """Продажа по кривой stonks.pump: 0xcc1a97af на свой jetton-кошелёк.
+
+    value и min_out берутся из get_bonding_data, крупная позиция режется,
+    чтобы value каждой части влезал в остаток баланса.
+    """
     from pytoniq_core import Address, begin_cell
 
     row, phrase = _phrase(conn, cfg, wallet_id)
@@ -503,34 +613,58 @@ def sell_curve(conn, cfg, wallet_id, mint, nano, slip_bps=0):
     nano = int(nano)
     if nano <= 0:
         raise SwapError("нулевой объём")
-    try:
-        have_tk = token_balance(row["address"], mint)
-    except Exception:
-        have_tk = 0
-    if have_tk < nano:
-        raise SwapError("мало жетонов: %d, нужно %d" % (have_tk, nano))
-    value = 80_000_000
-    have = int(ton.balance(row["address"]) * NANO)
-    if have < value + 5_000_000:
-        raise SwapError("мало TON: %.4f, нужно %.4f" % (have / NANO, (value + 5_000_000) / NANO))
+    have_tk = token_balance(row["address"], mint)
+    if have_tk <= 0:
+        raise SwapError("на кошельке нет этого токена")
+    nano = min(nano, have_tk)
     jw = jetton_wallet(row["address"], mint)
-    qid = int(time.time() * 1000) & 0x7FFFFFFFFFFFFFFF
-    body = (begin_cell().store_uint(CURVE_SELL, 32).store_uint(qid, 64)
-            .store_coins(nano).store_address(Address(row["address"]))
-            .store_coins(1).end_cell())
-    h = _send(phrase, row["derivation_index"], jw, value, body,
-              row["version"] or "", reserve=1_000_000)
+    have = int(ton.balance(row["address"]) * NANO)
+    budget = have - 2_000_000
+    if budget <= MIN_SELL_VALUE:
+        raise SwapError("мало TON на газ: %.4f" % (have / NANO))
+    left, sold, out, min_total, last = nano, 0, 0, 0, ""
+    while left > 0:
+        q = quote_sell_curve(mint, left, slip_bps)
+        if q["value"] > budget:
+            half = left // 2
+            if half <= 0:
+                raise SwapError("не влезает в баланс: value %d > %d" % (q["value"], budget))
+            left = half
+            q = quote_sell_curve(mint, left, slip_bps)
+            if q["value"] > budget:
+                raise SwapError("не влезает в баланс: value %d > %d" % (q["value"], budget))
+        qid = int(time.time() * 1000) & 0x7FFFFFFFFFFFFFFF
+        body = (begin_cell().store_uint(CURVE_SELL, 32).store_uint(qid, 64)
+                .store_coins(left).store_address(Address(row["address"]))
+                .store_coins(int(q["min_out"])).end_cell())
+        last = _send(phrase, row["derivation_index"], jw, int(q["value"]), body,
+                     row["version"] or "", reserve=1_000_000,
+                     me=row["address"], have=have)
+        sold += left
+        out += int(q["net"])
+        min_total += int(q["min_out"])
+        budget -= int(q["value"])
+        left = nano - sold
     got = have_tk
-    for _ in range(5):
-        time.sleep(2.5)
+    for _ in range(3):
+        time.sleep(1.5)
         try:
             got = token_balance(row["address"], mint)
         except Exception:
             continue
         if got < have_tk:
             break
-    return {"hash": h, "wallet": row["address"], "left_raw": got,
-            "mint": mint, "out_raw": have_tk - got, "min_out": 1}
+    return {"hash": last, "wallet": row["address"], "left_raw": got, "mint": mint,
+            "out_raw": out, "sold_raw": sold, "min_out": min_total, "sell_curve": True}
+
+
+def is_curve(mint: str) -> bool:
+    """Токен на кривой, если его контракт отвечает на get_bonding_data."""
+    try:
+        bonding_data(mint)
+        return True
+    except Exception:
+        return False
 
 
 def quote_sell(mint, amount_raw, slip_bps=SLIP_BPS):
@@ -547,11 +681,8 @@ def quote_sell(mint, amount_raw, slip_bps=SLIP_BPS):
 
 
 def sell(conn, cfg, wallet_id, mint, amount_raw, slip_bps=SLIP_BPS):
-    try:
-        if presale_of(mint) == ton.addr_friendly(mint):
-            return sell_curve(conn, cfg, wallet_id, mint, amount_raw, slip_bps)
-    except Exception:
-        pass
+    if is_curve(mint):
+        return sell_curve(conn, cfg, wallet_id, mint, amount_raw, slip_bps)
     row, phrase = _phrase(conn, cfg, wallet_id)
     if int(amount_raw) <= 0:
         raise SwapError("нулевой объём")

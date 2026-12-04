@@ -4,6 +4,15 @@ from tonsdk.utils import Address
 
 BASE = os.environ.get("TON_API_BASE", "https://tonapi.io").rstrip("/")
 KEY = os.environ.get("TON_API_KEY", "")
+if not KEY:
+    try:
+        with open(".env", encoding="utf-8") as fh:
+            for _line in fh:
+                if _line.startswith("TON_API_KEY="):
+                    KEY = _line.split("=", 1)[1].strip()
+                    break
+    except Exception:
+        pass
 NANO = 1_000_000_000
 
 class TonError(RuntimeError):
@@ -301,6 +310,25 @@ def seqno(addr: str) -> int:
     except Exception:
         pass
     return 0
+
+def run_method(addr: str, method: int, ttl: float = 0.0) -> list:
+    ck = ("method", addr, method)
+    if ttl:
+        hit = _CACHE.get(ck)
+        if hit and time.time() - hit[0] < ttl:
+            return hit[1]
+    _wait()
+    r = requests.post(BASE + f"/v2/blockchain/accounts/{raw(addr)}/methods/{method}",
+                      headers=_hdr(), json={"args": []}, timeout=8)
+    if r.status_code != 200:
+        raise TonError(f"method {method}: {r.status_code}")
+    out = []
+    for it in ((r.json() or {}).get("stack") or []):
+        v = it.get("num")
+        out.append(int(v, 16) if isinstance(v, str) else int(v or 0))
+    if ttl:
+        _CACHE[ck] = (time.time(), out)
+    return out
 
 def send_boc(boc: bytes) -> str:
     last = None
