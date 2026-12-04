@@ -510,7 +510,10 @@ async def copy_loop(bot, cfg, slip: int):
                         if not w:
                             return 0
                         bal = _bal_cached(w["id"], w["address"])
-                        amt = int(max(0, bal - RESERVE) * pct / 100)
+                        res = min(RESERVE, bal // 4)
+                        amt = int(max(0, bal - res) * pct / 100)
+                        print("copy size", uid, "bal", bal, "res", res, "pct", pct,
+                              "amt", amt, flush=True)
                         return max(0, min(amt, _max_pos(c, cl["id"])))
                     finally:
                         c.close()
@@ -519,9 +522,11 @@ async def copy_loop(bot, cfg, slip: int):
                     amt = await asyncio.to_thread(size)
                 except Exception:
                     continue
-                if amt >= 5_000_000:
-                    for mint in mints[:1]:
-                        await _buy_ton(bot, cfg, uid, mint, amt, "копия")
+                if amt < 1_000_000:
+                    print("copy skip amt", amt, flush=True)
+                    continue
+                for mint in mints[:3]:
+                    await _buy_ton(bot, cfg, uid, mint, amt, "копия")
         except Exception as e:
             print("copy loop:", e)
         await asyncio.sleep(3 + random.random())
