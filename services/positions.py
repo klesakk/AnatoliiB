@@ -169,6 +169,17 @@ def candles_from_samples(conn, mint: str, tf_min: int, limit: int = 90) -> list:
     return [{"o": v[0], "h": v[1], "l": v[2], "c": v[3]} for _, v in sorted(buckets.items())]
 
 
+def curve_info(mint: str):
+    """(налог на продажу в bps, ликвидность в TON) — для торговой панели."""
+    try:
+        if not TT.is_curve(mint):
+            return 0, 0.0
+        d = TT.bonding_data(mint)
+        return int(d[5]) * 10, int(d[2]) / 1e9
+    except Exception:
+        return 0, 0.0
+
+
 def pnl_pct(rpc, row):
     base = entry_ton(row)
     if base == 0:

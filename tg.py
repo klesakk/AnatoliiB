@@ -4207,6 +4207,10 @@ async def pos_metrics(uid: int, pid: int, tf: str = "15"):
         _pt0 = float(await asyncio.to_thread(Pos.current_price_ton, pos))
     except Exception:
         _pt0 = 0.0
+    try:
+        _tax, _liq_ton = await asyncio.to_thread(Pos.curve_info, mint)
+    except Exception:
+        _tax, _liq_ton = 0, 0.0
     if px <= 0:
         try:
             _pt = float(await asyncio.to_thread(Pos.current_price_ton, pos))
@@ -4289,6 +4293,8 @@ async def pos_metrics(uid: int, pid: int, tf: str = "15"):
            "src": (pos.get("source") or ""),
            "entry": Pos.usd_entry(pos, usd) or ((spent * usd / tok) if tok else 0.0), "worth": worth, "pnl": pnl,
            "entry_ton": (spent / tok) if tok else 0.0,
+           "tax": _tax, "liq_ton": _liq_ton,
+           "out25": worth * 0.25, "out50": worth * 0.5, "out100": worth,
            "px_ton": _pt0 or ((px / usd) if (usd and px) else 0.0),
            "closes": closes, "dur": dur, "tz": tz_of(uid), "holders": int(meta.get("holders") or 0),
            "ex": ex, "bal": bal, "lo24": lo24, "hi24": hi24, "ohlc": ohlc}
@@ -4593,10 +4599,13 @@ async def _warm(pid: int, tf: str = "15"):
         dist = ((m["px"] - m["entry"]) / m["entry"] * 100) if m["entry"] else 0.0
         info = {"lo24": m["lo24"], "hi24": m["hi24"], "vol24": m["ex"].get("vol24"),
                 "liq": m["ex"].get("liq"), "mcap": m["ex"].get("mcap"),
-                "holders": m["holders"], "dist": dist}
+                "holders": m["holders"], "dist": dist,
+                "tax": m.get("tax") or 0, "liq_ton": m.get("liq_ton") or 0,
+                "out25": m.get("out25") or 0, "out50": m.get("out50") or 0,
+                "out100": m.get("out100") or 0}
         pth = await asyncio.to_thread(CH.pos_chart, data,
                                       m["entry_ton"], m["px_ton"], m["sym"], tf,
-                                      m["pnl"], m["spent"], m["worth"], w=1000, h=760, info=info)
+                                      m["pnl"], m["spent"], m["worth"], w=1000, h=1180, info=info)
         _CHART[ck] = pth
         _CHART[ck2] = pth
         _CHART_AT[ck] = time.time()
@@ -4648,10 +4657,13 @@ async def cb_pos_chart(cb: CallbackQuery):
                 dist = ((m["px"] - m["entry"]) / m["entry"] * 100) if m["entry"] else 0.0
                 info = {"lo24": m["lo24"], "hi24": m["hi24"], "vol24": m["ex"].get("vol24"),
                         "liq": m["ex"].get("liq"), "mcap": m["ex"].get("mcap"),
-                        "holders": m["holders"], "dist": dist}
+                        "holders": m["holders"], "dist": dist,
+                        "tax": m.get("tax") or 0, "liq_ton": m.get("liq_ton") or 0,
+                        "out25": m.get("out25") or 0, "out50": m.get("out50") or 0,
+                        "out100": m.get("out100") or 0}
                 path = await asyncio.to_thread(CH.pos_chart, data,
                                                 m["entry_ton"], m["px_ton"], m["sym"], tf,
-                                                m["pnl"], m["spent"], m["worth"], w=1000, h=760,
+                                                m["pnl"], m["spent"], m["worth"], w=1000, h=1180,
                                                 info=info, tokens=m["tok"])
         except Exception:
             path = ""

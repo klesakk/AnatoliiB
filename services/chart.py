@@ -402,7 +402,7 @@ def _num(v: float) -> str:
 
 
 def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: float = 0.0,
-              spent: float = 0.0, worth: float = 0.0, w: int = 1000, h: int = 760,
+              spent: float = 0.0, worth: float = 0.0, w: int = 1000, h: int = 1180,
               sig: str = "",
               info: dict = None, tz: int = 180, tokens: float = 0.0) -> str:
     import os
@@ -457,7 +457,7 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
         pad = (hi - lo) * 0.09
         lo -= pad
         hi += pad
-        x0, x1, y0, y1 = 44, 792, 152, 612
+        x0, x1, y0, y1 = 44, 900, 152, 860
 
         def _y(v):
             return y1 - max(0.0, min(1.0, (float(v) - lo) / (hi - lo))) * (y1 - y0)
@@ -517,22 +517,44 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
         if v >= 1e3:
             return "%.1fK" % (v / 1e3)
         return "%.0f" % v
-    row1 = []
+    _gr = (110, 122, 138)
+    _wt = (198, 208, 220)
+
+    def _row(y, items):
+        x = 56
+        for _i, (_t, _c) in enumerate(items):
+            d.text((x, y), _t, font=_f(19), fill=_c)
+            x += d.textlength(_t, font=_f(19))
+            if _i < len(items) - 1:
+                d.text((x + 7, y), "·", font=_f(19), fill=_gr)
+                x += 21
+
+    _a = []
+    if inf.get("liq_ton"):
+        if inf.get("tax"):
+            _a.append(("налог %d%%" % int(inf["tax"] / 100), (231, 76, 60)))
+        else:
+            _a.append(("налог 0%", (46, 204, 113)))
+        _a.append(("ликв %.3f TON" % float(inf["liq_ton"]), _wt))
+    else:
+        _a.append(("вне кривой", _gr))
     if inf.get("mcap"):
-        row1.append("MC $" + _kf(inf["mcap"]))
-    if inf.get("liq"):
-        row1.append("Ликв $" + _kf(inf["liq"]))
+        _a.append(("MC $" + _kf(inf["mcap"]), _wt))
     if inf.get("vol24"):
-        row1.append("Объём $" + _kf(inf["vol24"]))
-    if row1:
-        d.text((56, 918), "  ·  ".join(row1), font=_f(21), fill=(160, 172, 186))
-    row2 = []
+        _a.append(("объём $" + _kf(inf["vol24"]), _wt))
+    _row(918, _a)
+
+    _b = []
+    if inf.get("out25") or inf.get("out50") or inf.get("out100"):
+        _b.append(("выход 25/50/100%%: %.4f / %.4f / %.4f TON" % (
+            float(inf.get("out25") or 0), float(inf.get("out50") or 0),
+            float(inf.get("out100") or 0)), _wt))
     if inf.get("holders"):
-        row2.append("{:,}".format(int(inf["holders"])).replace(",", " ") + " холдеров")
+        _b.append(("{:,}".format(int(inf["holders"])).replace(",", " ") + " холд.", _gr))
     if inf.get("dur"):
-        row2.append("держу " + inf["dur"])
-    if row2:
-        d.text((56, 954), "  ·  ".join(row2), font=_f(21), fill=(160, 172, 186))
+        _b.append(("держу " + inf["dur"], _gr))
+    if _b:
+        _row(954, _b)
     if inf.get("bar"):
         bf = _f(24, True)
         d.text((56, 992), inf["bar"], font=bf, fill=(200, 210, 222))
