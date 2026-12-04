@@ -25,10 +25,11 @@ async def _rpc(ws, mid: int, method: str, params: dict):
     await ws.send_json({"jsonrpc": "2.0", "id": mid, "method": method, "params": params})
     while True:
         msg = await ws.receive_json(timeout=8)
-        if msg.get("id") == mid:
-            if msg.get("error"):
-                raise RuntimeError(str(msg["error"])[:120])
-            return msg.get("result")
+        if str(msg.get("id")) != str(mid):
+            continue
+        if msg.get("error"):
+            raise RuntimeError("omniston: " + str(msg["error"])[:120])
+        return msg.get("result")
 
 
 async def build_swap(mint: str, nano: int, wallet: str,
@@ -44,19 +45,29 @@ async def build_swap(mint: str, nano: int, wallet: str,
             loop = asyncio.get_event_loop()
             end = loop.time() + timeout
             quote = None
+            bare = None
             while loop.time() < end:
-                msg = await ws.receive_json(timeout=timeout)
+                try:
+                    msg = await ws.receive_json(timeout=max(0.5, end - loop.time()))
+                except TimeoutError:
+                    break
+                if msg.get("error"):
+                    raise RuntimeError("omniston: " + str(msg["error"])[:120])
                 p = msg.get("params") or {}
-                if p.get("subscription") != sub:
+                if p.get("subscription") is not None and str(p.get("subscription")) != str(sub):
                     continue
-                r = p.get("result") or {}
-                if "quote_updated" in r:
-                    q = (r.get("quote_updated") or {}).get("quote") or {}
-                    if q.get("swap"):
-                        quote = q
-                        break
+                r = p.get("result") or msg.get("result") or {}
+                q = ((r.get("quote_updated") or {}).get("quote")
+                     or r.get("quote") or {})
+                if not q:
+                    continue
+                if q.get("swap"):
+                    quote = q
+                    break
+                bare = q
             if not quote:
-                raise RuntimeError("omniston: нет котировки")
+                raise RuntimeError("omniston: нет котировки" if not bare
+                                   else "omniston: маршрута нет (%s)" % str(bare)[:90])
             try:
                 await ws.send_json({"jsonrpc": "2.0", "id": 99,
                                     "method": QUOTE + ".unsubscribe",

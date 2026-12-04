@@ -390,7 +390,7 @@ def buy_omni(conn, cfg, wallet_id, mint, nano, slip_bps=300):
     if (row["chain"] or "sol") != "ton":
         raise SwapError("кошелёк не TON")
     msgs = asyncio.run(OM.build_swap(mint, int(nano), row["address"],
-                                     max(300, int(slip_bps or 300))))
+                                     max(300, int(slip_bps or 300)), timeout=4.0))
     total = sum(int(m["value"]) for m in msgs)
     have = int(ton.balance(row["address"]) * NANO)
     if have < total + 5_000_000:

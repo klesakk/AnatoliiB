@@ -154,7 +154,13 @@ async def _buy_ton(bot, cfg, uid: int, mint: str, nano: int, tag: str,
                     try:
                         r = TT.buy_omni(c, cfg, w["id"], mint, amt, slip)
                     except Exception as e:
-                        return ("skip", "omni: " + ((str(e) or repr(e))[:60]))
+                        why = (str(e) or repr(e))[:60]
+                        print("omni fail, ston fallback", mint[:10], why, flush=True)
+                        try:
+                            r = TT.buy(c, cfg, w["id"], mint, amt, slip)
+                        except Exception as e2:
+                            return ("skip", "omni: %s / ston: %s"
+                                    % (why, (str(e2) or repr(e2))[:50]))
                 else:
                     r = TT.buy(c, cfg, w["id"], mint, amt, slip)
             got = int(r.get("filled") or r.get("out_raw") or 0)
