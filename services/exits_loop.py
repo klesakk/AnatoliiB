@@ -56,8 +56,9 @@ def _once(cfg):
                 x, y, tax = d[1], d[3], int(d[5]) * 10
                 if x <= 0 or y <= 0:
                     continue
-                net = (x * amount // (y + amount)) * (BPS - tax) // BPS
-            why = _why(int(r["spent_lamports"] or 0), net, sl, tp)
+                gross = x * amount // (y + amount)
+            net = gross * (BPS - tax) // BPS
+            why = _why(int(r["spent_lamports"] or 0), gross, sl, tp)
             if not why:
                 continue
             try:

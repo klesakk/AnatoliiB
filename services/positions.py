@@ -51,6 +51,13 @@ def _chain(row) -> str:
         return "sol"
 
 
+def _get(row, key, default=None):
+    try:
+        return row[key]
+    except (IndexError, KeyError, TypeError):
+        return default
+
+
 def _amt(row) -> int:
     try:
         return int(row["amount_raw"] or 0)
@@ -69,9 +76,9 @@ def entry_ton(row) -> float:
 def current_value(rpc, row) -> float:
     """Стоимость позиции в TON: кривая, затем Ston, затем Solana."""
     amt = _amt(row)
-    if amt <= 0:
+    mint = _get(row, "mint")
+    if amt <= 0 or not mint:
         return 0.0
-    mint = row["mint"]
     try:
         if TT.is_curve(mint):
             return TT.quote_sell_curve(mint, amt)["net"] / 1e9
