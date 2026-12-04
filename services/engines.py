@@ -134,6 +134,12 @@ async def _buy_ton(bot, cfg, uid: int, mint: str, nano: int, tag: str,
                 base = TT.token_balance(w["address"], mint)
             except Exception:
                 base = 0
+            if not dex:
+                try:
+                    TT.bonding_data(mint)
+                    dex = "stonks-pump"
+                except Exception:
+                    pass
             if dex == "stonks-pump":
                 print("buy curve", mint[:10], amt, flush=True)
                 r = TT.buy_curve(c, cfg, w["id"], mint, amt, slip)

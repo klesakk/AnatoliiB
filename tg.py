@@ -4130,6 +4130,8 @@ _CHART: dict = {}
 _CLOSES: dict = {}
 _OHLC: dict = {}
 _CHART_AT: dict = {}
+_MBASE: dict = {}
+_POOL: dict = {}
 
 
 _EXC: dict = {}
@@ -4624,7 +4626,13 @@ async def cb_pos_chart(cb: CallbackQuery):
     await cb.answer("открываю график…")
     STATE_DATA.setdefault(uid, {})["pos_id"] = pid
     STATE_DATA.setdefault(uid, {})["hold"] = True
-    m = await pos_metrics(uid, pid, tf)
+    _bk = _MBASE.get(pid)
+    if _bk and time.time() - _bk[0] < 45:
+        m = _bk[1]
+    else:
+        m = await pos_metrics(uid, pid, tf)
+        if m:
+            _MBASE[pid] = (time.time(), m)
     if not m:
         await render(cb.bot, cb.message.chat.id, uid, "позиция не найдена", kb_back())
         return
@@ -4634,22 +4642,31 @@ async def cb_pos_chart(cb: CallbackQuery):
         path = _CHART.get(ck) or ""
     if not path:
         try:
-            pool = m["ex"].get("pair") or await asyncio.to_thread(CH.resolve, m["mint"], "ton")
-            try:
-                data = (await asyncio.wait_for(
-                    asyncio.to_thread(CH.candles, pool, tf, 90, "ton"), 2.5)) if pool else []
-            except Exception:
-                data = []
+            def _smp():
+                _c = _conn()
+                try:
+                    return Pos.candles_from_samples(_c, m["mint"], int(tf))
+                finally:
+                    _c.close()
+            data = await asyncio.to_thread(_smp)
             if len(data) < 20:
-                def _smp():
-                    _c = _conn()
+                pool = m["ex"].get("pair") or _POOL.get(m["mint"], "")
+                if not pool:
                     try:
-                        return Pos.candles_from_samples(_c, m["mint"], int(tf))
-                    finally:
-                        _c.close()
-                _s = await asyncio.to_thread(_smp)
-                if len(_s) > len(data):
-                    data = _s
+                        pool = await asyncio.wait_for(
+                            asyncio.to_thread(CH.resolve, m["mint"], "ton"), 1.5)
+                    except Exception:
+                        pool = ""
+                    if pool:
+                        _POOL[m["mint"]] = pool
+                if pool:
+                    try:
+                        _g = await asyncio.wait_for(
+                            asyncio.to_thread(CH.candles, pool, tf, 90, "ton"), 1.5)
+                    except Exception:
+                        _g = []
+                    if len(_g) > len(data):
+                        data = _g
             if not data and m["px"] and m["entry"]:
                 data = [{"o": m["entry"], "h": m["entry"], "l": m["entry"], "c": m["entry"]},
                         {"o": m["entry"], "h": m["px"], "l": m["px"], "c": m["px"]}]
