@@ -119,7 +119,7 @@ def pnl_pct(rpc, row):
     base = entry_ton(row)
     if base == 0:
         return None
-    v = current_value(rpc, row)
+    v = current_gross(rpc, row)
     if not v:
         return None
     return (v - base) / base * 100
