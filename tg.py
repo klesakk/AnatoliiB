@@ -4556,7 +4556,7 @@ async def _warm(pid: int, tf: str = "15"):
         pth = await asyncio.to_thread(CH.pos_chart, data,
                                       (m["entry"] / _u2) if _u2 else m["entry"],
                                       (m["px"] / _u2) if _u2 else m["px"], m["sym"], tf,
-                                      m["pnl"], m["spent"], m["worth"], w=1000, h=1180, info=info)
+                                      m["pnl"], m["spent"], m["worth"], w=1000, h=760, info=info)
         _CHART[ck] = pth
         _CHART[ck2] = pth
         _CHART_AT[ck] = time.time()
@@ -4609,7 +4609,7 @@ async def cb_pos_chart(cb: CallbackQuery):
                 path = await asyncio.to_thread(CH.pos_chart, data,
                                                 (m["entry"] / _u1) if _u1 else m["entry"],
                                                 (m["px"] / _u1) if _u1 else m["px"], m["sym"], tf,
-                                                m["pnl"], m["spent"], m["worth"], w=1000, h=1180,
+                                                m["pnl"], m["spent"], m["worth"], w=1000, h=760,
                                                 info=info, tokens=m["tok"])
         except Exception:
             path = ""
