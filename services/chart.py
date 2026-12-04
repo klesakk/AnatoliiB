@@ -602,6 +602,10 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
               info: dict = None, tz: int = 180, tokens: float = 0.0) -> str:
     """График позиции тем же рендером, что и карточка позиции."""
     closes = [float(c["c"]) for c in (data or []) if isinstance(c, dict) and c.get("c")]
+    if 1 < len(closes) < 8:
+        _n = 24
+        _a, _b = closes[0], closes[-1]
+        closes = [_a + (_b - _a) * _k / (_n - 1) for _k in range(_n)]
     lbl = {"5": "5м", "15": "15м", "60": "1ч", "240": "6ч"}.get(tf, str(tf) + "м")
     inf = dict(info or {})
     return pos_png(pnl, spent, tokens, "TON", sym, "",
@@ -716,9 +720,10 @@ def pos_png(pnl_pct: float, spent: float, tokens: float, unit: str, sym: str, si
     if tokens:
         d.text((56 + d.textlength(_sv, font=_f(28, True)) + 14, base + 102),
                "%s шт" % _num(tokens), font=_f(19), fill=soft)
-    d.text((56, base + 134), "цена %s USD" % _px(price_px), font=_f(17), fill=(118, 130, 146))
+    d.text((56, base + 134), "цена %s %s" % (_px(price_px), unit),
+           font=_f(17), fill=(118, 130, 146))
 
-    if isinstance(chart, (list, tuple)) and len(chart) > 2:
+    if isinstance(chart, (list, tuple)) and len(chart) > 1:
         vals = []
         for x in list(chart)[-90:]:
             if isinstance(x, dict):

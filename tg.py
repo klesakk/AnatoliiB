@@ -4206,6 +4206,21 @@ async def pos_metrics(uid: int, pid: int, tf: str = "15"):
         try:
             pool = ex.get("pair") or await asyncio.to_thread(CH.resolve, mint, "ton")
             data = await asyncio.to_thread(CH.candles, pool, tf, 90, "ton") if pool else []
+            if len(data) < 20:
+                def _smp0():
+                    _c0 = _conn()
+                    try:
+                        return Pos.candles_from_samples(_c0, mint, int(tf))
+                    finally:
+                        _c0.close()
+                _s0 = await asyncio.to_thread(_smp0)
+                if len(_s0) > len(data):
+                    data = _s0
+            if not data and spent and tok:
+                _ep0 = spent / tok
+                _cp0 = _ep0 * (1 + (pnl or 0) / 100)
+                data = [{"o": _ep0, "h": _ep0, "l": _ep0, "c": _ep0},
+                        {"o": _cp0, "h": _cp0, "l": _cp0, "c": _cp0}]
             closes = [float(x["c"]) for x in data if "c" in x]
         except Exception:
             closes = []
@@ -4341,7 +4356,7 @@ async def ton_pos_card(uid: int, pid: int, sig: str = "", fresh: bool = False):
     hit = _CHART.get(pid)
     if hit and time.time() - _CHART_AT.get(pid, 0) < 12:
         path = hit
-    elif len(m["ohlc"] or []) >= 5:
+    elif len(m["ohlc"] or []) >= 2:
         rng_pct = 0.0
         if m["hi24"] > m["lo24"]:
             rng_pct = max(0.0, min(100.0, (m["px"] - m["lo24"]) / (m["hi24"] - m["lo24"]) * 100))
@@ -4350,8 +4365,11 @@ async def ton_pos_card(uid: int, pid: int, sig: str = "", fresh: bool = False):
                 "lo24": m["lo24"], "hi24": m["hi24"],
                 "rng": rng_pct, "bar": _range_bar(m["lo24"], m["hi24"], m["entry"], m["px"])}
         try:
+            _u0 = m["usd"] or 0
             path = await asyncio.to_thread(CH.pos_png, m["pnl"], m["spent"], m["tok"], unit_of("ton"),
-                                            m["sym"], sig, m["name"], m["img"], m["entry"], m["px"],
+                                            m["sym"], sig, m["name"], m["img"],
+                                            (m["entry"] / _u0) if _u0 else m["entry"],
+                                            (m["px"] / _u0) if _u0 else m["px"],
                                             m["ohlc"], m["dur"], "", info,
                                             worth=m["worth"], tz=m["tz"], w=1000, h=1180)
         except Exception:
@@ -4534,8 +4552,11 @@ async def _warm(pid: int, tf: str = "15"):
         info = {"lo24": m["lo24"], "hi24": m["hi24"], "vol24": m["ex"].get("vol24"),
                 "liq": m["ex"].get("liq"), "mcap": m["ex"].get("mcap"),
                 "holders": m["holders"], "dist": dist}
-        pth = await asyncio.to_thread(CH.pos_chart, data, m["entry"], m["px"], m["sym"], tf,
-                                      m["pnl"], m["spent"], m["worth"], w=1000, h=760, info=info)
+        _u2 = m["usd"] or 0
+        pth = await asyncio.to_thread(CH.pos_chart, data,
+                                      (m["entry"] / _u2) if _u2 else m["entry"],
+                                      (m["px"] / _u2) if _u2 else m["px"], m["sym"], tf,
+                                      m["pnl"], m["spent"], m["worth"], w=1000, h=1180, info=info)
         _CHART[ck] = pth
         _CHART[ck2] = pth
         _CHART_AT[ck] = time.time()
@@ -4584,8 +4605,11 @@ async def cb_pos_chart(cb: CallbackQuery):
                 info = {"lo24": m["lo24"], "hi24": m["hi24"], "vol24": m["ex"].get("vol24"),
                         "liq": m["ex"].get("liq"), "mcap": m["ex"].get("mcap"),
                         "holders": m["holders"], "dist": dist}
-                path = await asyncio.to_thread(CH.pos_chart, data, m["entry"], m["px"], m["sym"], tf,
-                                                m["pnl"], m["spent"], m["worth"], w=1000, h=760,
+                _u1 = m["usd"] or 0
+                path = await asyncio.to_thread(CH.pos_chart, data,
+                                                (m["entry"] / _u1) if _u1 else m["entry"],
+                                                (m["px"] / _u1) if _u1 else m["px"], m["sym"], tf,
+                                                m["pnl"], m["spent"], m["worth"], w=1000, h=1180,
                                                 info=info, tokens=m["tok"])
         except Exception:
             path = ""
