@@ -243,7 +243,8 @@ def _pump_feed() -> list[dict]:
                 continue
             if not mint or mint == NATIVE_TON:
                 continue
-            out.append({"mint": mint, "liq": 0.0, "dex": "stonks-pump"})
+            out.append({"mint": mint, "liq": 0.0, "dex": "stonks-pump",
+                        "born": int(t.get("now") or 0)})
     return out
 
 
@@ -285,6 +286,23 @@ def _has_open(cfg, uid: int, mint: str) -> bool:
                       " AND wallet_id IN (SELECT id FROM wallets WHERE client_id = ?)"
                       " LIMIT 1", (mint, cl["id"])).fetchone()
         return bool(r)
+    finally:
+        c.close()
+
+
+MAX_OPEN = 8
+
+
+def _open_count(cfg, uid: int) -> int:
+    c = db.connect(cfg.db_path)
+    try:
+        cl = c.execute("SELECT id FROM clients WHERE telegram_id = ?", (uid,)).fetchone()
+        if not cl:
+            return 0
+        return c.execute(
+            "SELECT COUNT(*) FROM positions WHERE status = 'open'"
+            " AND wallet_id IN (SELECT id FROM wallets WHERE client_id = ?)",
+            (cl["id"],)).fetchone()[0]
     finally:
         c.close()
 
@@ -355,10 +373,10 @@ async def snipe_loop(bot, cfg, slip: int):
                     now = time.time()
                     if mint in bought:
                         continue
-                    born = seen.get(mint)
-                    if born and now - born > 2700:
+                    born = seen.get(mint) or p.get("born") or now
+                    if now - born > 2700:
                         continue
-                    seen[mint] = born or now
+                    seen[mint] = born
                     if len(seen) > 4000:
                         for _k in sorted(seen, key=seen.get)[:2000]:
                             seen.pop(_k, None)
@@ -380,6 +398,8 @@ async def snipe_loop(bot, cfg, slip: int):
                             if liq and liq < int(u.get("min_liq", 300)):
                                 continue
                             if await asyncio.to_thread(_has_open, cfg, uid, mint):
+                                continue
+                            if await asyncio.to_thread(_open_count, cfg, uid) >= MAX_OPEN:
                                 continue
                             jobs.append(_guarded(bot, cfg, uid, mint,
                                                  int(u.get("amount", 10_000_000)),

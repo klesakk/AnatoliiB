@@ -5625,16 +5625,22 @@ async def _ton_incoming(bot: Bot, tg: int, wid: int, addr: str, mint: str, delta
     except Exception:
         usd = 0.0
     worth = 0.0
+    gross = 0.0
     if pos:
         try:
             worth = float(await asyncio.to_thread(Pos.current_value, None, pos))
         except Exception:
             worth = 0.0
+        try:
+            gross = float(await asyncio.to_thread(Pos.current_gross, None, pos))
+        except Exception:
+            gross = 0.0
     if worth <= 0 and usd and px > 0:
         worth = tok * px / usd
+        gross = gross or worth
     spent = Pos.entry_ton(pos) if pos else 0.0
     entry = float(pos["entry_price"] or 0) if pos else 0.0
-    pnl = ((worth - spent) / spent * 100) if (spent and worth > 0) else None
+    pnl = ((gross - spent) / spent * 100) if (spent and gross > 0) else None
     try:
         ex = await asyncio.to_thread(TI.extra, mint)
     except Exception:

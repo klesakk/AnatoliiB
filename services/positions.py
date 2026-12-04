@@ -94,6 +94,27 @@ def current_value(rpc, row) -> float:
         return 0.0
 
 
+def current_gross(rpc, row) -> float:
+    """Стоимость до налога на продажу: PnL не должен считать налог просадкой."""
+    amt = _amt(row)
+    mint = _get(row, "mint")
+    if amt <= 0 or not mint:
+        return 0.0
+    try:
+        if TT.is_curve(mint):
+            return TT.quote_sell_curve(mint, amt)["gross"] / 1e9
+    except Exception:
+        pass
+    try:
+        return TT.quote_sell(mint, amt)["ask_units"] / 1e9
+    except Exception:
+        pass
+    try:
+        return P.sell_preview(rpc, mint, amt)["out_sol"]
+    except Exception:
+        return 0.0
+
+
 def pnl_pct(rpc, row):
     base = entry_ton(row)
     if base == 0:

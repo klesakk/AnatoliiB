@@ -444,6 +444,12 @@ def presale_of(mint: str) -> str:
         except Exception:
             out = dst["address"]
         break
+    if not out:
+        try:
+            bonding_data(mint)
+            out = mint
+        except Exception:
+            return out
     _PRESALE[mint] = out
     return out
 
@@ -467,17 +473,12 @@ def buy_curve(conn, cfg, wallet_id, mint, nano, slip_bps=0):
         raise SwapError("нет контракта пресейла")
     min_out = 1
     try:
-        rt = requests.get("https://tonapi.io/v2/rates",
-                          params={"tokens": mint, "currencies": "ton"}, timeout=6).json()
-        px = ((((rt.get("rates") or {}).get(mint) or {}).get("prices") or {}).get("TON"))
-        dec = 9
-        try:
-            jm = requests.get("https://tonapi.io/v2/jettons/%s" % mint, timeout=6).json()
-            dec = int(((jm.get("metadata") or {}).get("decimals")) or 9)
-        except Exception:
-            pass
-        if px and float(px) > 0:
-            min_out = max(1, int((int(nano) / NANO) / float(px) * (10 ** dec) * 0.9))
+        d = bonding_data(mint)
+        x, y = int(d[1]), int(d[3])
+        if x > 0 and y > 0:
+            gross = y * int(nano) // (x + int(nano))
+            slip = max(150, int(slip_bps or 0))
+            min_out = max(1, gross * (10000 - slip) // 10000)
     except Exception:
         pass
     print("curve min", mint, min_out, "value", value)
