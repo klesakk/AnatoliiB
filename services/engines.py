@@ -529,13 +529,15 @@ async def snipe_loop(bot, cfg, slip: int):
                     if _exp > _n0 and _hm not in _have:
                         _pools.insert(0, {"mint": _hm, "liq": 0,
                                           "born": HOTS.get(_hm) or _n0, "dex": ""})
+                _age = max([int((v or {}).get("max_age") or 2700)
+                            for v in active.values()] or [2700])
                 for p in _pools:
                     mint = p["mint"]
                     now = time.time()
                     if mint in bought:
                         continue
                     born = seen.get(mint) or p.get("born") or now
-                    if now - born > 2700:
+                    if now - born > _age:
                         continue
                     seen[mint] = born
                     if len(seen) > 4000:
