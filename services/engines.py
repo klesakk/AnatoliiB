@@ -539,7 +539,6 @@ async def dep_loop(bot, cfg, slip: int):
                     except Exception as _e:
                         print("dep fail", a[:10], _e)
                         continue
-                    print("dep", a[:10], "events", len((d or {}).get("events") or []))
                     for e in (d or {}).get("events") or []:
                         for act in e.get("actions") or []:
                             if act.get("type") != "JettonMint":
