@@ -1,4 +1,5 @@
 import requests, time
+from urllib.parse import quote
 
 DS = "https://api.dexscreener.com/latest/dex/tokens/{}"
 RC = "https://api.rugcheck.xyz/v1/tokens/{}/report"
@@ -379,14 +380,32 @@ GT_SEARCH = "https://api.geckoterminal.com/api/v2/search/pools?query={}&network=
 GTH = {"Accept": "application/json;version=20230302"}
 
 
+_GS: dict = {}
+
+
 def _gt(q: str, net: str) -> list:
-    try:
-        r = requests.get(GT_SEARCH.format(quote(q), net), headers=GTH, timeout=6)
-        if r.status_code != 200:
-            return []
-        return (r.json() or {}).get("data") or []
-    except Exception:
-        return []
+    key = ((q or "").lower(), net)
+    hit = _GS.get(key)
+    if hit and time.time() - hit[0] < 15:
+        return hit[1]
+    data = []
+    for i in range(2):
+        try:
+            r = requests.get(GT_SEARCH.format(quote(q), net), headers=GTH, timeout=2)
+            if r.status_code == 429:
+                time.sleep(0.25 * (i + 1))
+                continue
+            if r.status_code != 200:
+                break
+            data = (r.json() or {}).get("data") or []
+            break
+        except Exception:
+            break
+    if data:
+        if len(_GS) > 300:
+            _GS.clear()
+        _GS[key] = (time.time(), data)
+    return data
 
 
 def search(q: str, limit: int = 8, chain: str = "") -> list:
@@ -401,6 +420,8 @@ def search(q: str, limit: int = 8, chain: str = "") -> list:
             at = it.get("attributes") or {}
             rel = it.get("relationships") or {}
             bid = ((rel.get("base_token") or {}).get("data") or {}).get("id") or ""
+            if not bid:
+                bid = it.get("id") or ""
             mint = bid.split("_", 1)[1] if "_" in bid else ""
             if not mint or mint in out:
                 continue
@@ -426,6 +447,13 @@ def search(q: str, limit: int = 8, chain: str = "") -> list:
     if not rows:
         rows = list(out.values())
     rows.sort(key=lambda x: (_rank(x, q), -x["liq"]))
+    try:
+        _im = {a.get("mint"): a.get("image_url") or "" for a in _assets()}
+        for x in rows:
+            if not x.get("icon"):
+                x["icon"] = _im.get(x["mint"]) or ""
+    except Exception:
+        pass
     return rows[:limit]
 
 def _snap_ton(addr: str) -> dict:
@@ -629,21 +657,6 @@ def _assets() -> list:
     if rows:
         _A.update(at=now, rows=rows)
     return rows
-
-
-def search(q: str, limit: int = 8, chain: str = "") -> list:
-    q = (q or "").strip()
-    if not q:
-        return []
-    want = "ton" if chain == "ton" else ("solana" if chain == "sol" else "")
-    ql = q.lower()
-    rows = []
-    if want != "solana":
-        rows = [x for x in _assets() if ql in (x["symbol"] + " " + x["name"]).lower()]
-    if not rows and want != "ton":
-        return _search_ds(q, limit, "solana")
-    rows.sort(key=lambda x: (_rank(x, q), -x["liq"]))
-    return rows[:limit]
 
 
 _F: dict = {}

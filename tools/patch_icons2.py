@@ -1,11 +1,21 @@
-import pathlib
-
-P = pathlib.Path("tg.py")
-s = P.read_text(encoding="utf-8")
-
-old = '''    _ic = {"5": "hist", "15": "bolt", "60": "trade", "240": "pos"}'''
-assert s.count(old) == 1, "ic"
-s = s.replace(old, '''    _ic = {"5": "diamond", "15": "bolt", "60": "trade", "240": "whale"}''')
-
-P.write_text(s, encoding="utf-8")
-print("patched icons2")
+from pathlib import Path
+p = Path("services/tokeninfo.py")
+s = p.read_text(encoding="utf-8")
+a = '''    if not rows:
+        rows = list(out.values())
+    rows.sort(key=lambda x: (_rank(x, q), -x["liq"]))
+    return rows[:limit]'''
+b = '''    if not rows:
+        rows = list(out.values())
+    rows.sort(key=lambda x: (_rank(x, q), -x["liq"]))
+    try:
+        _im = {a.get("mint"): a.get("image_url") or "" for a in _assets()}
+        for x in rows:
+            if not x.get("icon"):
+                x["icon"] = _im.get(x["mint"]) or ""
+    except Exception:
+        pass
+    return rows[:limit]'''
+assert s.count(a) == 1, s.count(a)
+p.write_text(s.replace(a, b), encoding="utf-8")
+print("written")
