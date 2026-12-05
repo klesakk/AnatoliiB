@@ -109,7 +109,11 @@ def _human(why: str) -> str:
 
 
 def _fail(tag: str, head: str, why: str, hint: str = "") -> str:
-    title = "Копия не исполнена" if tag == "копия" else "Снайп не исполнен"
+    title = ("Снайп деплойера не исполнен"
+             if tag == "деплойер"
+             else ("Копия не исполнена"
+                   if tag == "копия"
+                   else "Снайп не исполнен"))
     out = [f"⚠️ <b>{title}</b>", DIVS, f"🔻 <b>{_esc(head)}</b>",
            f"<i>{_esc(_human(why))}</i>"]
     if hint:
@@ -133,22 +137,37 @@ def _hit_kb(mint: str, pid: int):
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def _hit_text(tag: str, mint: str, amt: int, info: dict, sig: str) -> str:
+def _hit_text(tag: str, mint: str, amt: int, info: dict, sig: str,
+              src: str = "") -> str:
     pair = info.get("pair") or {}
     sym = _esc(info.get("symbol") or "?")[:24]
     name = _esc(info.get("name") or "")[:48]
-    head = "🎯 <b>снайп</b>" if tag == "снайп" else "📡 <b>копия сделки</b>"
+    if tag == "деплойер":
+        head = "🚀 <b>СНАЙП ДЕПЛОЙЕРА</b>"
+    elif tag == "снайп":
+        head = "🎯 <b>снайп</b>"
+    else:
+        head = "📡 <b>копия сделки</b>"
     out = [head, DIVS,
            f"💎 <b>{sym}</b>" + (f" · <i>{name}</i>" if name else ""),
            f"<code>{mint}</code>", DIVS]
+    if tag == "деплойер" and src:
+        out.append("👤 <b>деплойер</b> "
+                   "<a href=\"https://tonviewer.com/%s\"><code>%s\u2026%s</code></a>"
+                   % (src, src[:12], src[-4:]))
+        out.append(DIVS)
     if pair:
         out.append(f"цена <b>${TI.price(pair.get('priceUsd'))}</b>")
         liq = (pair.get("liquidity") or {}).get("usd")
         if liq:
             out.append(f"ликвидность <b>${TI.compact(liq)}</b>")
     out.append(f"вход <b>{amt / NANO:g} TON</b>")
-    out.append("<i>сделка целевого кошелька повторена</i>" if tag == "копия"
-               else "<i>свежий пул, следи за ценой</i>")
+    if tag == "деплойер":
+        out.append("<i>минт от кошелька-деплойера, вход по сигналу</i>")
+    elif tag == "копия":
+        out.append("<i>сделка целевого кошелька повторена</i>")
+    else:
+        out.append("<i>свежий пул, следи за ценой</i>")
     out.append(DIVS)
     if sig:
         out.append(f'<a href="https://tonviewer.com/message/{sig}">транзакция</a>')
@@ -278,7 +297,7 @@ async def _buy_ton(bot, cfg, uid: int, mint: str, nano: int, tag: str,
         info = await asyncio.to_thread(TI.fetch, mint)
     except Exception:
         pass
-    await _say(bot, uid, _hit_text(tag, mint, amt, info, sig), _hit_kb(mint, pid))
+    await _say(bot, uid, _hit_text(tag, mint, amt, info, sig, src), _hit_kb(mint, pid))
     if len(res) > 6:
         asyncio.create_task(_confirm(bot, cfg, uid, pid, res[6], res[5], res[4]))
 
@@ -500,6 +519,7 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEP = os.path.join(_ROOT, "data", "snipe_dep.json")
 HOT: dict[str, float] = {}
 HOTS: dict[str, float] = {}
+HOTD: dict[str, str] = {}
 
 
 async def dep_loop(bot, cfg, slip: int):
@@ -515,9 +535,11 @@ async def dep_loop(bot, cfg, slip: int):
                         continue
                     try:
                         d = await asyncio.to_thread(
-                            ton._get, "/v2/accounts/%s/events" % ton.raw(a), {"limit": 8}, 5, 0)
-                    except Exception:
+                            ton._get, "/v2/accounts/%s/events" % ton.raw(a), {"limit": 30}, 5, 0)
+                    except Exception as _e:
+                        print("dep fail", a[:10], _e)
                         continue
+                    print("dep", a[:10], "events", len((d or {}).get("events") or []))
                     for e in (d or {}).get("events") or []:
                         for act in e.get("actions") or []:
                             if act.get("type") != "JettonMint":
@@ -532,11 +554,14 @@ async def dep_loop(bot, cfg, slip: int):
                                 continue
                             if mnt in HOTS:
                                 continue
-                            HOTS[mnt] = time.time()
+                            _ts = float(e.get("timestamp") or 0) or time.time()
+                            HOTS[mnt] = _ts
+                            HOTD[mnt] = a
                             HOT[mnt] = time.time() + 240
             _n = time.time()
             for _k in [k for k, v in HOT.items() if v < _n - 600]:
                 HOT.pop(_k, None)
+                HOTD.pop(_k, None)
         except Exception as e:
             print("dep loop:", e)
         await asyncio.sleep(6 + random.random() * 2)
@@ -568,16 +593,23 @@ async def snipe_loop(bot, cfg, slip: int):
                 if _u in active:
                     continue
                 if any(isinstance(x, dict) and x.get("on", 1) for x in (_it or [])):
-                    active[_u] = {"amount": 10_000_000, "min_liq": 300,
-                                  "mode": "fix", "pct": 5, "max_open": 0}
+                    _u0 = data.get(str(_u)) or {}
+                    active[_u] = {
+                        "amount": int(_u0.get("amount") or 10_000_000),
+                        "min_liq": int(_u0.get("min_liq") or 300),
+                        "mode": _u0.get("mode") or "fix",
+                        "pct": int(_u0.get("pct") or 5),
+                        "max_open": int(_u0.get("max_open") or 0),
+                        "max_age": int(_u0.get("max_age") or 1800)}
             if active:
                 _pools = await _new_pools()
                 _have = {p["mint"] for p in _pools}
                 _n0 = time.time()
                 for _hm, _exp in list(HOT.items()):
-                    if _exp > _n0 and _hm not in _have:
+                    if _exp > _n0:
                         _pools.insert(0, {"mint": _hm, "liq": 0,
-                                          "born": HOTS.get(_hm) or _n0, "dex": ""})
+                                          "born": HOTS.get(_hm) or _n0,
+                                          "dex": "hot"})
                 _age = max([int((v or {}).get("max_age") or 600)
                             for v in active.values()] or [600])
                 for p in _pools:
@@ -596,13 +628,12 @@ async def snipe_loop(bot, cfg, slip: int):
                         await asyncio.to_thread(TT.bonding_data, mint)
                     except Exception:
                         _dx = (p.get("dex") or "")
-                        if "ston" not in _dx:
+                        if _dx != "hot" and "ston" not in _dx:
                             continue
                     try:
                         info = await asyncio.to_thread(TI.fetch, mint)
                         pair = info.get("pair") or {}
                         liq = float((pair.get("liquidity") or {}).get("usd") or 0) or p["liq"]
-                        bought.add(mint)
                         if pair:
                             kind, _ = TI.verdict(info)
                             if kind == "bad":
@@ -624,9 +655,12 @@ async def snipe_loop(bot, cfg, slip: int):
                             _amt = await asyncio.to_thread(_size_from, cfg, uid, _m, _v)
                             if _amt < 1_000_000:
                                 continue
+                            _dep = HOTD.get(mint) or ""
                             jobs.append(_guarded(bot, cfg, uid, mint, _amt,
-                                                 "снайп", liq, p.get("dex", "")))
+                                                 "деплойер" if _dep else "снайп",
+                                                 liq, p.get("dex", ""), _dep))
                         if jobs:
+                            bought.add(mint)
                             await asyncio.gather(*jobs, return_exceptions=True)
                     except Exception as e:
                         print("snipe item:", e)

@@ -671,6 +671,15 @@ _WORDS["tr"].update({"конкурир":"rekabet","чуж":"başkasının","ло
 _EN2RU.update({"describe":"опиши","issue":"проблема","goes":"уходит","moderators":"модераторам","one":"один","tap":"тап","out":"выход","attach":"приложи","about":"по","trade":"сделке","message":"сообщением","stop":"стоп"})
 
 _EXTRA = {
+    "деплойер": {"en": "deployer", "zh": "部署者", "es": "desplegador", "tr": "dağıtıcı"},
+    "деплойера": {"en": "deployer's", "zh": "部署者的", "es": "del desplegador", "tr": "dağıtıcının"},
+    "кошелька-деплойера": {"en": "deployer wallet", "zh": "部署者钱包", "es": "cartera del desplegador", "tr": "dağıtıcı cüçdanı"},
+    "сигналу": {"en": "signal", "zh": "信号", "es": "señal", "tr": "sinyal"},
+    "вход по сигналу": {"en": "entry on signal", "zh": "按信号入场", "es": "entrada por señal", "tr": "sinyalle giriş"},
+    "минт": {"en": "mint", "zh": "铸造", "es": "acuñación", "tr": "mint"},
+    "снайп деплойера": {"en": "deployer snipe", "zh": "部署者狙击", "es": "snipe del desplegador", "tr": "dağıtıcı snipe"},
+    "снайп деплойера не исполнен": {"en": "deployer snipe not executed", "zh": "部署者狙击未执行", "es": "snipe del desplegador no ejecutado", "tr": "dağıtıcı snipe'ı gerçekleşmedi"},
+    "минт от кошелька-деплойера, вход по сигналу": {"en": "mint from the deployer wallet, entry on signal", "zh": "来自部署者钱包的铸造，按信号入场", "es": "acuñación desde la cartera del desplegador, entrada por señal", "tr": "dağıtıcı cüzdanından mint, sinyalle giriş"},
     "получить": {"en": "get", "zh": "获取", "es": "obtener", "tr": "almak"},
     "было": {"en": "was", "zh": "曾是", "es": "era", "tr": "idi"},
     "копию": {"en": "copy", "zh": "跟单", "es": "copia", "tr": "kopya"},
