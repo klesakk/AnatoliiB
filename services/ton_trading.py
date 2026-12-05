@@ -1017,9 +1017,14 @@ def is_curve(mint: str) -> bool:
     hit = _CURVE_C.get(mint)
     if hit and time.time() - hit[0] < 120:
         return hit[1]
+    ok = False
     try:
         bonding_data(mint)
-        ok = True
+        try:
+            quote_sell(mint, 10 ** 6, 1500)
+            ok = False
+        except Exception:
+            ok = True
     except Exception:
         ok = False
     _CURVE_C[mint] = (time.time(), ok)

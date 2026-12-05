@@ -4017,24 +4017,32 @@ async def _await_fill(bot, uid: int, chat_id: int, wid: int, mint: str, pid: int
         try:
             w = c.execute("SELECT address FROM wallets WHERE id = ?", (wid,)).fetchone()
             addr = w["address"]
-            for _ in range(38):
+            best, same = 0, 0
+            for _ in range(30):
                 try:
                     have = TT.token_balance(addr, mint)
                 except Exception:
                     have = 0
-                if have > 0:
-                    try:
-                        dec = int(TT.token_meta(mint).get("decimals") or 9)
-                    except Exception:
-                        dec = 9
-                    ep = Pos.entry_price(int(lamports), have, dec)
-                    c.execute("UPDATE positions SET amount_raw = ?, amount_start = ?,"
-                              " spent_start = ?, entry_price = ?, token_decimals = ?,"
-                              " status = 'open' WHERE id = ?",
-                              (have, have, int(lamports), ep, dec, pid))
-                    c.commit()
-                    return have
-                time.sleep(0.8)
+                if have > best:
+                    best, same = have, 0
+                elif best > 0 and have == best:
+                    same += 1
+                    if same >= 2:
+                        break
+                time.sleep(0.7)
+            have = best
+            if have > 0:
+                try:
+                    dec = int(TT.token_meta(mint).get("decimals") or 9)
+                except Exception:
+                    dec = 9
+                ep = Pos.entry_price(int(lamports), have, dec)
+                c.execute("UPDATE positions SET amount_raw = ?, amount_start = ?,"
+                          " spent_start = ?, entry_price = ?, token_decimals = ?,"
+                          " status = 'open' WHERE id = ?",
+                          (have, have, int(lamports), ep, dec, pid))
+                c.commit()
+                return have
             c.execute("DELETE FROM positions WHERE id = ? AND status = 'pending'", (pid,))
             c.commit()
             return 0

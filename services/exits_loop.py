@@ -14,7 +14,8 @@ def _open(conn):
     return conn.execute(
         """SELECT p.id, p.mint, p.amount_raw, p.spent_lamports, p.wallet_id,
                   w.client_id, c.telegram_id, p.token_decimals,
-                  l.stop_loss_pct AS sl, l.take_profit_pct AS tp, l.trail_pct AS tr
+                  l.stop_loss_pct AS sl, l.take_profit_pct AS tp, l.trail_pct AS tr,
+                  (julianday('now') - julianday(p.opened_at)) * 86400 AS age
            FROM positions p
            JOIN wallets w ON w.id = p.wallet_id
            JOIN clients c ON c.id = w.client_id
@@ -40,6 +41,8 @@ def _once(cfg):
         for r in _open(conn):
             sl, tp = float(r["sl"] or 0), float(r["tp"] or 0)
             why_trail = False
+            if (r["age"] or 99) < 20:
+                continue
             amount = int(r["amount_raw"] or 0)
             if amount <= 0:
                 continue
@@ -87,7 +90,9 @@ def _once(cfg):
             except Exception as e:
                 print("exit fail", r["mint"][:10], str(e)[:90], flush=True)
                 continue
-            conn.execute("UPDATE positions SET status = 'closed' WHERE id = ?", (r["id"],))
+            conn.execute("UPDATE positions SET status = 'closed',"
+                         " closed_at = datetime('now'), pnl_lamports = ? WHERE id = ?",
+                         (int(net) - int(r["spent_lamports"] or 0), r["id"]))
             conn.commit()
             done.append((r["telegram_id"], r["mint"], why, net))
     finally:
