@@ -82,7 +82,7 @@ def _once(cfg):
                         why_trail = True
             if sl <= 0 and tp <= 0 and not why_trail:
                 continue
-            why = "trail" if why_trail else _why(int(r["spent_lamports"] or 0), gross, sl, tp)
+            why = "trail" if why_trail else _why(int(r["spent_lamports"] or 0), net, sl, tp)
             if not why:
                 continue
             try:

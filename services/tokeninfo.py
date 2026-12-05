@@ -454,6 +454,13 @@ def search(q: str, limit: int = 8, chain: str = "") -> list:
             ql0 = q.lower()
             alt = [x for x in _assets() if ql0 in (x["symbol"] + " " + x["name"]).lower()]
             if alt:
+                for x in alt:
+                    d = _dsm(x["mint"])
+                    if d["liq"]:
+                        x["liq"], x["fdv"], x["vol"] = d["liq"], d["fdv"], d["vol"]
+                        x["price"], x["chg24"] = d["price"], d["chg24"]
+                    if not x.get("icon"):
+                        x["icon"] = d["icon"]
                 alt.sort(key=lambda x: (_rank(x, q), -x["liq"]))
                 return alt[:limit]
         return _search_ds(q, limit, want)
@@ -672,6 +679,39 @@ _F: dict = {}
 _IC: dict = {}
 
 
+_DM: dict = {}
+
+
+def _dsm(mint: str) -> dict:
+    hit = _DM.get(mint)
+    if hit and _t.time() - hit[0] < 30:
+        return hit[1]
+    d = {"liq": 0.0, "fdv": 0.0, "vol": 0.0, "price": "?", "chg24": 0.0, "icon": ""}
+    try:
+        r = requests.get("https://api.dexscreener.com/latest/dex/tokens/" + mint, timeout=4)
+        if r.status_code == 200:
+            best = None
+            for p in ((r.json() or {}).get("pairs") or []):
+                if (p.get("chainId") or "") not in ("ton", "solana"):
+                    continue
+                lq = _f((p.get("liquidity") or {}).get("usd"))
+                if best is None or lq > _f((best.get("liquidity") or {}).get("usd")):
+                    best = p
+            if best:
+                d["liq"] = _f((best.get("liquidity") or {}).get("usd"))
+                d["fdv"] = _f(best.get("fdv") or best.get("marketCap"))
+                d["vol"] = _f((best.get("volume") or {}).get("h24"))
+                d["price"] = best.get("priceUsd") or "?"
+                d["chg24"] = _f((best.get("priceChange") or {}).get("h24"))
+                d["icon"] = (best.get("info") or {}).get("imageUrl") or ""
+    except Exception:
+        pass
+    if len(_DM) > 800:
+        _DM.clear()
+    _DM[mint] = (_t.time(), d)
+    return d
+
+
 def _icon(mint: str) -> str:
     if mint in _IC:
         return _IC[mint]
@@ -684,16 +724,7 @@ def _icon(mint: str) -> str:
     except Exception:
         url = ""
     if not url:
-        try:
-            r = requests.get("https://api.dexscreener.com/latest/dex/tokens/" + mint, timeout=4)
-            if r.status_code == 200:
-                for pr in ((r.json() or {}).get("pairs") or []):
-                    u = (pr.get("info") or {}).get("imageUrl") or ""
-                    if u:
-                        url = u
-                        break
-        except Exception:
-            url = ""
+        url = _dsm(mint).get("icon") or ""
     if len(_IC) > 800:
         _IC.clear()
     _IC[mint] = url

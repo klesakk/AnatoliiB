@@ -2199,7 +2199,10 @@ async def ask_phrase(bot: Bot, uid: int, chat_id: int, state: FSMContext):
 async def cb_main(cb: CallbackQuery, state: FSMContext):
     await state.clear()
     STATE_DATA.pop(cb.from_user.id, None)
-    await cb.answer()
+    try:
+        await cb.answer()
+    except Exception:
+        pass
     await screen_main(cb.bot, cb.from_user.id, cb.message.chat.id)
 
 @dp.callback_query(F.data == "m:add")
@@ -6677,7 +6680,14 @@ async def inl_search(q: InlineQuery):
             title=f"\u2728 {r['symbol']} · {r['name']}",
             description=desc,
             thumb_url=r["icon"] or None,
-            input_message_content=InputTextMessageContent(message_text=body, parse_mode="HTML")))
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+                Btn("Открыть карточку", f"res:{r['mint']}",
+                    "coin", "primary")]]),
+            input_message_content=InputTextMessageContent(
+                message_text=body, parse_mode="HTML",
+                link_preview_options=LinkPreviewOptions(
+                    url=TI.chart_url(r["mint"], r["pair"]),
+                    prefer_small_media=True, show_above_text=True))))
     await q.answer(res, cache_time=10, is_personal=True)
 
 # == RENDERL10N ==

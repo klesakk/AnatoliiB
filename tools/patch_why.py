@@ -1,11 +1,8 @@
-import pathlib
-P = pathlib.Path("services/exits_loop.py")
-s = P.read_text(encoding="utf-8")
-old = '''            net = (x * amount // (y + amount)) * (BPS - tax) // BPS
-            why = _why(int(r["spent_lamports"] or 0), net, sl, tp)'''
-assert s.count(old) == 1, "why"
-s = s.replace(old, '''            gross = x * amount // (y + amount)
-            net = gross * (BPS - tax) // BPS
-            why = _why(int(r["spent_lamports"] or 0), gross, sl, tp)''')
-P.write_text(s, encoding="utf-8")
-print("patched exits")
+from pathlib import Path
+p = Path("services/exits_loop.py")
+s = p.read_text(encoding="utf-8")
+a = 'why = "trail" if why_trail else _why(int(r["spent_lamports"] or 0), gross, sl, tp)'
+b = 'why = "trail" if why_trail else _why(int(r["spent_lamports"] or 0), net, sl, tp)'
+assert s.count(a) == 1, s.count(a)
+p.write_text(s.replace(a, b), encoding="utf-8")
+print("written")
