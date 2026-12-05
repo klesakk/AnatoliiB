@@ -3726,16 +3726,33 @@ async def st_search(m: Message, state: FSMContext):
                      f"<code>{esc(q[:40])}</code> — попробуй другой тикер или адрес.", kb_cancel())
         return
     await state.clear()
-    buttons = []
-    for r in rows:
-        sign = "+" if r["chg24"] >= 0 else ""
-        label = f"{r['symbol']} · {TI.compact(r['liq'])} · {sign}{r['chg24']:.0f}%"
-        buttons.append([Btn(short(label, 34), f"res:{r['mint']}", "coin", "primary")])
-    buttons.append([Btn("Меню", "m:main", "home")])
+    for r in rows[:6]:
+        pr = r.get("pair") or {}
+        addr = ((pr.get("attributes") or {}).get("address") or pr.get("pairAddress") or "")
+        ch = r.get("chain") or "ton"
+        url = (f"https://dexscreener.com/{ch}/{addr}" if addr
+               else f"https://dexscreener.com/search?q={r['mint']}")
+        s1 = r.get("chg1") or 0.0
+        s6 = r.get("chg6") or 0.0
+        s24 = r.get("chg24") or 0.0
+        txt = (f"{em('logo', '💎')} <b>{esc(r['symbol'])}</b> · {esc(r['name'])}\n"
+               f"💧 LP <b>${TI.compact(r['liq'])}</b> · FDV <b>${TI.compact(r['fdv'])}</b>\n"
+               f"📊 1ч {s1:+.1f}% · 6ч {s6:+.1f}% · 24ч {s24:+.1f}%\n"
+               f"💰 <b>{r['price']}$</b>")
+        kb1 = InlineKeyboardMarkup(inline_keyboard=[[
+            Btn("Открыть", f"res:{r['mint']}", "coin", "primary"),
+            Btn("График", None, "chart", "primary", url)]])
+        try:
+            await m.bot.send_message(
+                chat_id, txt, reply_markup=kb1, parse_mode="HTML",
+                link_preview_options=LinkPreviewOptions(url=url, prefer_small_media=True,
+                                                        show_above_text=True))
+        except Exception:
+            pass
     await render(m.bot, chat_id, uid,
-                 f"{em('bolt', '⚡️')} <b>Поиск</b> · {len(rows)}\n{DIV}\n"
+                 f"{em('bolt', '⚡️')} <b>Найдено</b> · {len(rows)}\n{DIV}\n"
                  "<i>отсортировано по ликвидности</i>",
-                 InlineKeyboardMarkup(inline_keyboard=buttons))
+                 InlineKeyboardMarkup(inline_keyboard=[[Btn("Меню", "m:main", "home")]]))
 
 @dp.callback_query(F.data.startswith("res:"))
 async def cb_res(cb: CallbackQuery):
@@ -6648,17 +6665,16 @@ async def inl_search(q: InlineQuery):
     for r in rows:
         sign = "+" if r["chg24"] >= 0 else ""
         _ch = "TON" if (r.get("chain") or "") == "ton" else "SOL"
-        desc = (f"{_ch} • FDV: {TI.compact(r['fdv'])} • {r['price']}$ • LIQ: {TI.compact(r['liq'])} • "
-                f"VOL: {TI.compact(r['vol'])} • 24h: {sign}{r['chg24']:.0f}%")
+        desc = (f"LP {TI.compact(r['liq'])} · FDV {TI.compact(r['fdv'])} · "
+                f"24h {sign}{r['chg24']:.0f}% · {_ch}")
         body = (f"{em('logo', '💎')} <b>{r['symbol']}</b> · {esc(r['name'])}\n"
-                f"<code>{r['mint']}</code>\n"
-                f"цена: <b>{r['price']}$</b>\n"
-                f"FDV: {TI.compact(r['fdv'])} · LIQ: {TI.compact(r['liq'])} · VOL: {TI.compact(r['vol'])}\n"
-                f"24ч: {sign}{r['chg24']:.0f}%\n"
+                f"💧 LP <b>${TI.compact(r['liq'])}</b> · FDV <b>${TI.compact(r['fdv'])}</b>\n"
+                f"📊 24ч {sign}{r['chg24']:.1f}%\n"
+                f"💰 <b>{r['price']}$</b>\n"
                 f"<a href=\"{TI.chart_url(r['mint'], r['pair'])}\">график</a>")
         res.append(InlineQueryResultArticle(
             id=r["mint"],
-            title=f"{r['symbol']} ({r['name']})",
+            title=f"\u2728 {r['symbol']} · {r['name']}",
             description=desc,
             thumb_url=r["icon"] or None,
             input_message_content=InputTextMessageContent(message_text=body, parse_mode="HTML")))

@@ -1,4 +1,5 @@
 import requests, time
+from urllib.parse import quote
 
 DS = "https://api.dexscreener.com/latest/dex/tokens/{}"
 RC = "https://api.rugcheck.xyz/v1/tokens/{}/report"
@@ -376,17 +377,35 @@ def _search_ds(q: str, limit: int = 8, chain: str = "") -> list:
 
 
 GT_SEARCH = "https://api.geckoterminal.com/api/v2/search/pools?query={}&network={}"
-GTH = {"Accept": "application/json;version=20230302"}
+GTH = {"Accept": "application/json"}
+
+
+_GS: dict = {}
 
 
 def _gt(q: str, net: str) -> list:
-    try:
-        r = requests.get(GT_SEARCH.format(quote(q), net), headers=GTH, timeout=6)
-        if r.status_code != 200:
-            return []
-        return (r.json() or {}).get("data") or []
-    except Exception:
-        return []
+    key = ((q or "").lower(), net)
+    hit = _GS.get(key)
+    if hit and _t.time() - hit[0] < 20:
+        return hit[1]
+    data = []
+    for i in range(3):
+        try:
+            r = requests.get(GT_SEARCH.format(quote(q), net), headers=GTH, timeout=6)
+            if r.status_code == 429:
+                time.sleep(0.7 * (i + 1))
+                continue
+            if r.status_code != 200:
+                break
+            data = (r.json() or {}).get("data") or []
+            break
+        except Exception:
+            break
+    if data:
+        if len(_GS) > 300:
+            _GS.clear()
+        _GS[key] = (_t.time(), data)
+    return data
 
 
 def search(q: str, limit: int = 8, chain: str = "") -> list:
@@ -405,9 +424,19 @@ def search(q: str, limit: int = 8, chain: str = "") -> list:
             if not mint or mint in out:
                 continue
             nm = at.get("name") or ""
+            _sym = nm.split(" / ")[0].strip() or "?"
+            _pr = dict(it)
+            _pr.setdefault("priceUsd", at.get("base_token_price_usd"))
+            _pr.setdefault("marketCap", at.get("fdv_usd") or at.get("market_cap_usd"))
+            _pr.setdefault("fdv", at.get("fdv_usd"))
+            _pr.setdefault("liquidity", {"usd": at.get("reserve_in_usd")})
+            _pr.setdefault("volume", {"h24": (at.get("volume_usd") or {}).get("h24")})
+            _pr.setdefault("priceChange",
+                           {"h24": (at.get("price_change_percentage") or {}).get("h24")})
+            _pr.setdefault("baseToken", {"address": mint, "symbol": _sym, "name": nm})
             out[mint] = {
                 "mint": mint,
-                "symbol": (nm.split(" / ")[0].strip() or "?"),
+                "symbol": _sym,
                 "name": nm.replace(" / ", " · "),
                 "chain": net,
                 "liq": _f(at.get("reserve_in_usd")),
@@ -415,10 +444,18 @@ def search(q: str, limit: int = 8, chain: str = "") -> list:
                 "vol": _f((at.get("volume_usd") or {}).get("h24")),
                 "price": at.get("base_token_price_usd") or "?",
                 "chg24": _f((at.get("price_change_percentage") or {}).get("h24")),
-                "icon": "",
-                "pair": it,
+                "chg1": _f((at.get("price_change_percentage") or {}).get("h1")),
+                "chg6": _f((at.get("price_change_percentage") or {}).get("h6")),
+                "icon": _icon(mint),
+                "pair": _pr,
             }
     if not out:
+        if want != "solana":
+            ql0 = q.lower()
+            alt = [x for x in _assets() if ql0 in (x["symbol"] + " " + x["name"]).lower()]
+            if alt:
+                alt.sort(key=lambda x: (_rank(x, q), -x["liq"]))
+                return alt[:limit]
         return _search_ds(q, limit, want)
     ql = q.lower()
     rows = [x for x in out.values()
@@ -631,22 +668,36 @@ def _assets() -> list:
     return rows
 
 
-def search(q: str, limit: int = 8, chain: str = "") -> list:
-    q = (q or "").strip()
-    if not q:
-        return []
-    want = "ton" if chain == "ton" else ("solana" if chain == "sol" else "")
-    ql = q.lower()
-    rows = []
-    if want != "solana":
-        rows = [x for x in _assets() if ql in (x["symbol"] + " " + x["name"]).lower()]
-    if not rows and want != "ton":
-        return _search_ds(q, limit, "solana")
-    rows.sort(key=lambda x: (_rank(x, q), -x["liq"]))
-    return rows[:limit]
-
-
 _F: dict = {}
+_IC: dict = {}
+
+
+def _icon(mint: str) -> str:
+    if mint in _IC:
+        return _IC[mint]
+    url = ""
+    try:
+        for a in _assets():
+            if a.get("mint") == mint:
+                url = a.get("image_url") or ""
+                break
+    except Exception:
+        url = ""
+    if not url:
+        try:
+            r = requests.get("https://api.dexscreener.com/latest/dex/tokens/" + mint, timeout=4)
+            if r.status_code == 200:
+                for pr in ((r.json() or {}).get("pairs") or []):
+                    u = (pr.get("info") or {}).get("imageUrl") or ""
+                    if u:
+                        url = u
+                        break
+        except Exception:
+            url = ""
+    if len(_IC) > 800:
+        _IC.clear()
+    _IC[mint] = url
+    return url
 
 
 def fetch(mint: str) -> dict:
