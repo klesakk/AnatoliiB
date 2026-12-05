@@ -6096,13 +6096,19 @@ def _orders_tick():
                         except Exception:
                             _lb = 0
                         _r = TT.buy(c, cfg, o["wallet_id"], o["mint"], int(o["lamports"] or 0), oslip)
+                        _got = int(_r.get("filled") or _r.get("out_raw") or 0)
+                        try:
+                            _dec = int(TT.token_meta(o["mint"]).get("decimals") or 9)
+                        except Exception:
+                            _dec = 9
+                        _ep = Pos.entry_price(int(o["lamports"] or 0), _got, _dec)
                         c.execute(
                             "INSERT INTO positions (wallet_id, mint, amount_raw, amount_start,"
-                            " spent_lamports, spent_start, status, base_bal)"
-                            " VALUES (?,?,?,?,?,?,'open',?)",
-                            (o["wallet_id"], o["mint"], int(_r.get("filled") or _r["out_raw"]),
-                             int(_r.get("filled") or _r["out_raw"]), int(o["lamports"] or 0),
-                             int(o["lamports"] or 0), _lb))
+                            " spent_lamports, spent_start, status, base_bal, entry_price,"
+                            " token_decimals)"
+                            " VALUES (?,?,?,?,?,?,'open',?,?,?)",
+                            (o["wallet_id"], o["mint"], _got, _got, int(o["lamports"] or 0),
+                             int(o["lamports"] or 0), _lb, _ep, _dec))
                         c.commit()
                         sig = "ton:" + (_r.get("hash") or _r["wallet"])
                     else:
@@ -6136,14 +6142,14 @@ def _orders_tick():
     return out
 
 async def orders_loop(bot: Bot):
-    await asyncio.sleep(40)
+    await asyncio.sleep(10)
     while True:
         try:
             for uid, text in await asyncio.to_thread(_orders_tick):
                 await _safe_send(bot, uid, text)
         except Exception:
             pass
-        await asyncio.sleep(60)
+        await asyncio.sleep(5)
 
 @dp.message(StateFilter(None), F.text, ~F.text.startswith("/"))
 async def st_any_text(m: Message):
