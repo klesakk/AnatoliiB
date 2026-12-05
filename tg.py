@@ -2882,10 +2882,14 @@ async def pick_wallet(bot: Bot, uid: int, chat_id: int, prefix: str, mode: str):
             c.close()
 
     rows = await asyncio.to_thread(work)
+    chain = await asyncio.to_thread(chain_of, uid)
+    rows = [w for w in rows if (w.get("chain") or "sol") == chain]
     if not rows:
         STATE_DATA.setdefault(uid, {})["pending"] = mode
         await screen_need_wallet(bot, uid, chat_id, mode)
         return
+    cur = await _active_wid(uid)
+    rows.sort(key=lambda w: 0 if w["id"] == cur else 1)
     if len(rows) == 1:
         STATE_DATA[uid] = {"wid": rows[0]["id"]}
         if mode == "buy":
@@ -2896,7 +2900,9 @@ async def pick_wallet(bot: Bot, uid: int, chat_id: int, prefix: str, mode: str):
                          f"{em('coin', '🪙')} <b>Перевод</b>\n{DIV}\nПришли адрес получателя.",
                          kb_cancel())
         return
-    buttons = [[Btn(short(w["address"], 6), f"{prefix}:{w['id']}", "wal")] for w in rows]
+    buttons = [[Btn(("● " if w["id"] == cur else "") + short(w["address"], 8),
+                   f"{prefix}:{w['id']}", "wal",
+                   "success" if w["id"] == cur else "primary")] for w in rows]
     buttons.append([Btn("Меню", "m:main", "home", "primary")])
     await render(bot, chat_id, uid,
                  f"<b>Выбери кошелёк</b>\n{DIV}\n<i>у каждого свой баланс и позиции</i>",
