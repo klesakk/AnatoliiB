@@ -6399,7 +6399,7 @@ async def _ton_watch_loop(bot: Bot):
                             r2 = c.execute("SELECT amount_raw FROM positions WHERE id = ?",
                                            (p,)).fetchone()
                             old = int(r2["amount_raw"] or 0) if r2 else 0
-                            if old and v >= old:
+                            if old == v:
                                 return
                             c.execute("UPDATE positions SET amount_raw = ?"
                                       " WHERE id = ? AND status = 'open'", (str(v), p))
