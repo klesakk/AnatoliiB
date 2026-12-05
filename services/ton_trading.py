@@ -277,6 +277,15 @@ def _send_v5(phrase, to_addr, value, payload, tk=False, reserve=TON_RESERVE, hav
                         sq = ton.seqno(me, fresh=True)
                     except Exception:
                         sq = ton.seqno(me, fresh=False)
+                if sq <= 0 and not uninit:
+                    for _q in range(4):
+                        time.sleep(0.6)
+                        try:
+                            sq = ton.seqno(me, fresh=True)
+                        except Exception:
+                            pass
+                        if sq > 0:
+                            break
                 ext = _V5Shim._W.raw_create_transfer_msg(_V5Shim(), sec, sq, wid,
                                                          [WalletMessage(send_mode=3, message=_MsgWrap(inner))])
                 ob = (begin_cell().store_uint(2, 2).store_uint(0, 2)
@@ -355,6 +364,14 @@ def _send(phrase, index, to_addr, value, payload, version="v4r2", reserve=TON_RE
                     sq = ton.seqno(me, fresh=True)
                 except Exception:
                     sq = ton.seqno(me, fresh=False)
+                for _q in range(4):
+                    if sq > 0 or have <= 0:
+                        break
+                    time.sleep(0.6)
+                    try:
+                        sq = ton.seqno(me, fresh=True)
+                    except Exception:
+                        pass
                 msg = w.create_transfer_message(to_addr=to_addr, amount=int(value), seqno=sq, payload=cell)
                 return {"wallet": me, "seqno": sq,
                         "hash": ton.send_boc(msg["message"].to_boc(False))}
@@ -924,12 +941,35 @@ def sell_curve(conn, cfg, wallet_id, mint, nano, slip_bps=200):
             if q["value"] > budget:
                 raise SwapError("не влезает в баланс: value %d > %d" % (q["value"], budget))
         qid = int(time.time() * 1000) & 0x7FFFFFFFFFFFFFFF
-        body = (begin_cell().store_uint(CURVE_SELL, 32).store_uint(qid, 64)
-                .store_coins(left).store_address(Address(row["address"]))
-                .store_coins(int(q["min_out"])).end_cell())
-        last = _send(phrase, row["derivation_index"], jw, int(q["value"]), body,
-                     row["version"] or "", reserve=1_000_000,
-                     me=row["address"], have=have)
+        st = None
+        for _try in range(2):
+            body = (begin_cell().store_uint(CURVE_SELL, 32).store_uint(qid, 64)
+                    .store_coins(left).store_address(Address(row["address"]))
+                    .store_coins(int(q["min_out"])).end_cell())
+            rr = _send(phrase, row["derivation_index"], jw, int(q["value"]), body,
+                       row["version"] or "", reserve=1_000_000,
+                       me=row["address"], have=have)
+            _hh = rr.get("hash") or ""
+            if isinstance(_hh, dict):
+                _hh = _hh.get("hash") or ""
+            st = _msg_ok(_hh) if _hh else None
+            if st is None:
+                _sq = int(rr.get("seqno") or 0)
+                for _i in range(8):
+                    try:
+                        if _sq and ton.seqno(row["address"], fresh=True) > _sq:
+                            st = "ok"
+                            break
+                    except Exception:
+                        pass
+                    time.sleep(1.0)
+            if st == "ok":
+                last = rr
+                break
+            if st == "fail":
+                raise SwapError("кривая: часть не прошла")
+        if st != "ok":
+            raise SwapError("кривая: отправка не подтвердилась")
         sold += left
         out += int(q["net"])
         min_total += int(q["min_out"])

@@ -304,21 +304,29 @@ def price_usd() -> float:
     d = _get("/v2/rates", params={"tokens": "ton", "currencies": "usd"}, ttl=45)
     return float((d or {}).get("rates", {}).get("TON", {}).get("prices", {}).get("USD") or 0.0)
 
-def seqno(addr: str, fresh: bool = False) -> int:
-    d = None if fresh else _get(f"/v2/wallets/{raw(addr)}", ttl=5)
-    if d and "seqno" in d:
-        return int(d["seqno"])
-    try:
-        r = requests.post(BASE + f"/v2/blockchain/accounts/{raw(addr)}/methods/seqno",
-                          headers=_hdr(), json={"args": []}, timeout=15)
-        if r.status_code == 200:
-            st = (r.json() or {}).get("stack") or []
-            if st and st[0].get("type") == "num":
-                return int(st[0]["num"], 16)
-    except Exception:
-        pass
-    return 0
+_SEQ_C: dict = {}
 
+
+def seqno(addr: str, fresh: bool = False) -> int:
+    k = raw(addr)
+    d = None if fresh else _get(f"/v2/wallets/{k}", ttl=5)
+    if d and "seqno" in d:
+        _SEQ_C[k] = int(d["seqno"])
+        return int(d["seqno"])
+    for _i in range(2):
+        try:
+            r = requests.post(BASE + f"/v2/blockchain/accounts/{k}/methods/seqno",
+                              headers=_hdr(), json={"args": []}, timeout=15)
+            if r.status_code == 200:
+                st = (r.json() or {}).get("stack") or []
+                if st and st[0].get("type") == "num":
+                    v = int(st[0]["num"], 16)
+                    _SEQ_C[k] = v
+                    return v
+        except Exception:
+            pass
+        time.sleep(0.5)
+    return _SEQ_C.get(k, 0)
 
 def last_exit(addr: str) -> str:
     d = _get(f"/v2/blockchain/accounts/{raw(addr)}/transactions", {"limit": 1}, 3, 0) or {}
