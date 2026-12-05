@@ -38,3 +38,12 @@
 - services/engines.py: snipe_loop, dep_loop, copy_loop, _buy_ton, _hit_text, _hit_kb.
 - tg.py: render, screen_positions, show_card, ton_pos_card, _orders_tick, Btn.
 - services/tokeninfo.py: snapshot, _snapshot_raw, _snap_ton.
+
+## 2026-12-05 (скорость, спам)
+- спам алертов: троттлинг nowallet/low/limit (60/20/15 мин), services/engines.py _ntf_ok
+- кнопка К позициям в карточке позиции и на карточке после 100%
+- покупка: определение кривой (TT.is_curve) -> buy_curve(quick), подтверждение фоном (_await_fill), карточка Отправлено
+- продажа: have_tk из позиции, кэш jetton-кошелька, одно подтверждение, без добивки
+- газ покупки по кривой: 130M минимум, 90/110/120 не хватает (при провале TON возвращается)
+- замеры: send 1.0-1.5 c, зачисление 1-2 c, продажа 6.2 c (было 12-42 c)
+- стоимость тестового цикла ~0.17 TON

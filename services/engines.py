@@ -80,6 +80,21 @@ def _mark_bought(mint: str) -> None:
     _RECENT[mint] = time.time()
 
 
+_NTF: dict = {}
+
+
+def _ntf_ok(key: str, ttl: float) -> bool:
+    now = time.time()
+    if len(_NTF) > 2000:
+        for _k in [k for k, v in _NTF.items() if v < now - 3600]:
+            _NTF.pop(_k, None)
+    t = _NTF.get(key)
+    if t and now - t < ttl:
+        return False
+    _NTF[key] = now
+    return True
+
+
 DIVS = "━━━━━━━━━━━━"
 
 
@@ -271,21 +286,24 @@ async def _buy_ton(bot, cfg, uid: int, mint: str, nano: int, tag: str,
     if not res:
         return
     if res[0] == "nowallet":
-        await _say(bot, uid, _fail(tag, "нет TON-кошелька",
-                                   "кошелёк не подключён",
-                                   "заведи кошелёк в разделе «Мои кошельки»"),
-                   _one_kb("кошельки", "m:wal"))
+        if _ntf_ok("%d:nw" % uid, 3600):
+            await _say(bot, uid, _fail(tag, "нет TON-кошелька",
+                                       "кошелёк не подключён",
+                                       "заведи кошелёк в разделе «Мои кошельки»"),
+                       _one_kb("кошельки", "m:wal"))
         return
     if res[0] == "low":
-        await _say(bot, uid, _fail(tag, "мало TON",
-                                   f"на балансе {res[1]:.4f}, нужно {int(nano) / NANO:g} + газ",
-                                   "пополни кошелёк и включи копирование заново"),
-                   _one_kb("кошельки", "m:wal"))
+        if _ntf_ok("%d:low" % uid, 1200):
+            await _say(bot, uid, _fail(tag, "мало TON",
+                                       f"на балансе {res[1]:.4f}, нужно {int(nano) / NANO:g} + газ",
+                                       "пополни кошелёк и включи копирование заново"),
+                       _one_kb("кошельки", "m:wal"))
         return
     if res[0] == "limit":
-        await _say(bot, uid, _fail(tag, "лимит не пускает", res[1],
-                                   "подними дневной лимит в разделе «Лимиты»"),
-                   _one_kb("лимиты", "m:lim"))
+        if _ntf_ok("%d:lim" % uid, 900):
+            await _say(bot, uid, _fail(tag, "лимит не пускает", res[1],
+                                       "подними дневной лимит в разделе «Лимиты»"),
+                       _one_kb("лимиты", "m:lim"))
         return
     if res[0] == "skip":
         print("skip", mint, res[1])

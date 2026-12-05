@@ -4013,6 +4013,50 @@ def kb_busy():
         [Btn("Покупка идёт…", "buy:go", "buy", "success")]])
 
 
+async def _await_fill(bot, uid: int, chat_id: int, wid: int, mint: str, pid: int,
+                      lamports: int):
+    def work():
+        c = _conn()
+        try:
+            w = c.execute("SELECT address FROM wallets WHERE id = ?", (wid,)).fetchone()
+            addr = w["address"]
+            for _ in range(38):
+                try:
+                    have = TT.token_balance(addr, mint)
+                except Exception:
+                    have = 0
+                if have > 0:
+                    try:
+                        dec = int(TT.token_meta(mint).get("decimals") or 9)
+                    except Exception:
+                        dec = 9
+                    ep = Pos.entry_price(int(lamports), have, dec)
+                    c.execute("UPDATE positions SET amount_raw = ?, amount_start = ?,"
+                              " spent_start = ?, entry_price = ?, token_decimals = ?,"
+                              " status = 'open' WHERE id = ?",
+                              (have, have, int(lamports), ep, dec, pid))
+                    c.commit()
+                    return have
+                time.sleep(0.8)
+            c.execute("DELETE FROM positions WHERE id = ? AND status = 'pending'", (pid,))
+            c.commit()
+            return 0
+        finally:
+            c.close()
+    got = await asyncio.to_thread(work)
+    if got > 0:
+        STATE_DATA.setdefault(uid, {})["pos_id"] = pid
+        _p, _c, _k = await ton_pos_card(uid, pid)
+        if _p:
+            await render(bot, chat_id, uid, _c, _k, img=_p)
+        else:
+            await render(bot, chat_id, uid, _c, _k)
+    else:
+        await _safe_send(bot, chat_id,
+                         "\u0442\u043e\u043a\u0435\u043d\u044b \u043d\u0435 \u043f\u0440\u0438\u0448\u043b\u0438 \u0437\u0430 30 \u0441, "
+                         "\u043f\u043e\u0437\u0438\u0446\u0438\u044f \u043d\u0435 \u043e\u0442\u043a\u0440\u044b\u0442\u0430")
+
+
 @dp.callback_query(F.data == "buy:go")
 async def cb_buy_go(cb: CallbackQuery, state: FSMContext):
     uid, chat_id = cb.from_user.id, cb.message.chat.id
@@ -4124,37 +4168,40 @@ async def cb_buy_go(cb: CallbackQuery, state: FSMContext):
                 c.commit()
                 _pid = _pc.lastrowid
                 try:
-                    r = TT.buy(c, cfg, wid, mint, lamports, slip)
+                    if TT.is_curve(mint):
+                        r = TT.buy_curve(c, cfg, wid, mint, lamports, slip, quick=True)
+                    else:
+                        r = TT.buy(c, cfg, wid, mint, lamports, slip, quick=True)
                 except Exception:
                     c.execute("DELETE FROM positions WHERE id = ? AND status = 'pending'", (_pid,))
                     c.commit()
                     raise
-                got = int(r.get("filled") or r["out_raw"])
+                got = int(r.get("filled") or r.get("out_raw") or 0)
                 _w = c.execute("SELECT address FROM wallets WHERE id = ?", (wid,)).fetchone()
                 _have = 0
-                for _ in range(6):
+                for _ in range(3):
                     try:
                         _have = TT.token_balance(_w["address"], mint)
                     except Exception:
                         _have = 0
                     if _have > 0:
                         break
-                    time.sleep(2)
+                    time.sleep(0.4)
                 if _have <= 0:
-                    c.execute("DELETE FROM positions WHERE id = ? AND status = 'pending'", (_pid,))
-                    c.commit()
-                    return "ton:" + (r.get("hash") or r["wallet"]), int(r["out_raw"]), None
+                    return ("ton:" + (r.get("hash") or r["wallet"]),
+                            int(r.get("out_raw") or 0), -_pid)
                 try:
                     _dec = int(TT.token_meta(mint).get("decimals") or 9)
                 except Exception:
                     _dec = 9
+                got = int(_have or got)
                 _ep = Pos.entry_price(int(lamports), got, _dec)
                 c.execute(
                     "UPDATE positions SET amount_raw = ?, amount_start = ?, spent_start = ?,"
                     " entry_price = ?, token_decimals = ?, status = 'open' WHERE id = ?",
                     (got, got, int(lamports), _ep, _dec, _pid))
                 c.commit()
-                return "ton:" + (r.get("hash") or r["wallet"]), int(r["out_raw"]), _pid
+                return "ton:" + (r.get("hash") or r["wallet"]), got, _pid
             sig, q = T.buy(c, cfg, wid, mint, lamports, slip)
             return sig, int(q.get("outAmount", 0)), None
         finally:
@@ -4219,6 +4266,18 @@ async def cb_buy_go(cb: CallbackQuery, state: FSMContext):
                 f"потрачено: <b>{sol_str(lamports / LAMPORTS)} {unit_of(tchain)}</b>\n\n"
                 f"<a href=\"{_tx_url(sig)}\">транзакция</a>\n{DIV}\n"
                 "<i>Спасибо, что торгуешь с нами. Ждём тебя в следующей сделке.</i>")
+    if tchain == "ton" and pid and pid < 0:
+        STATE_DATA.setdefault(uid, {})["pos_id"] = -pid
+        await render(cb.bot, chat_id, uid,
+                     f"{em('check', '\u2705')} <b>\u041e\u0442\u043f\u0440\u0430\u0432\u043b\u0435\u043d\u043e</b>\n"
+                     f"<code>{mint}</code>\n{DIV}\n"
+                     f"\u043f\u043e\u0442\u0440\u0430\u0447\u0435\u043d\u043e: <b>{sol_str(lamports / LAMPORTS)} TON</b>\n"
+                     f"<a href=\"{_tx_url(sig)}\">\u0442\u0440\u0430\u043d\u0437\u0430\u043a\u0446\u0438\u044f</a>\n{DIV}\n"
+                     "<i>\u0436\u0434\u0443 \u0437\u0430\u0447\u0438\u0441\u043b\u0435\u043d\u0438\u044f \u0442\u043e\u043a\u0435\u043d\u043e\u0432, "
+                     "\u043a\u0430\u0440\u0442\u043e\u0447\u043a\u0430 \u043e\u0442\u043a\u0440\u043e\u0435\u0442\u0441\u044f \u0441\u0430\u043c\u0430</i>",
+                     kb_back())
+        asyncio.create_task(_await_fill(cb.bot, uid, chat_id, wid, mint, -pid, lamports))
+        return
     if tchain == "ton" and not pid:
         await render(cb.bot, chat_id, uid,
                      f"{em('cross', '❌')} <b>Жетоны не пришли</b>\n"
@@ -4462,6 +4521,7 @@ async def do_sell(bot: Bot, uid: int, chat_id: int, pct: int, pid: int | None = 
     STATE_DATA.setdefault(uid, {})["pos_id"] = pid
     if pct >= 100:
         _kb = InlineKeyboardMarkup(inline_keyboard=[
+            [Btn("К позициям", "m:pos", "pos", "primary")],
             [Btn("Меню", "m:main", "home", "primary")]])
     else:
         _kb = InlineKeyboardMarkup(inline_keyboard=[
@@ -4836,6 +4896,7 @@ async def ton_pos_card(uid: int, pid: int, sig: str = "", fresh: bool = False):
         [Btn("График", f"ch:{pid}", "hist", "primary"),
          Btn("Лимиты", "m:lim", "shield", "primary")],
         [Btn("Обновить", f"pr:{pid}", "bolt", "primary")],
+        [Btn("К позициям", "m:pos", "pos", "primary")],
         [Btn("Меню", "m:main", "home", "primary")]])
     if m.get("mint"):
         _kr = list(kb.inline_keyboard)

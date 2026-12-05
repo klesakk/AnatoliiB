@@ -130,6 +130,21 @@ def jetton_wallet(owner, jetton):
     if not a:
         raise SwapError("jetton-кошелёк не найден")
     return Address(a).to_str()
+
+
+_JW: dict = {}
+
+
+def _jw_cached(owner, jetton):
+    k = (owner, jetton)
+    hit = _JW.get(k)
+    if hit and time.time() - hit[0] < 900:
+        return hit[1]
+    v = jetton_wallet(owner, jetton)
+    if len(_JW) > 500:
+        _JW.clear()
+    _JW[k] = (time.time(), v)
+    return v
 def _swap_body(user, min_out, ask_wallet, referral=None, deadline=None, ref_fee=0, fwd_gas=0):
     if deadline is None:
         deadline = int(time.time()) + 1200
@@ -311,7 +326,7 @@ def _send_v5(phrase, to_addr, value, payload, tk=False, reserve=TON_RESERVE, hav
                 if not _transient(e):
                     raise
                 uninit = False
-                _tm.sleep(1.5)
+                _tm.sleep(0.8)
         if sq < 0 or _applied(me, max(sq, 0), False):
             return {"wallet": me, "seqno": max(sq, 0), "hash": ""}
         raise err
@@ -910,7 +925,7 @@ def quote_sell_curve(mint: str, nano: int, slip_bps: int = 200) -> dict:
             "value": max(net + SELL_GAS, MIN_SELL_VALUE), "slip": slip_bps}
 
 
-def sell_curve(conn, cfg, wallet_id, mint, nano, slip_bps=200):
+def sell_curve(conn, cfg, wallet_id, mint, nano, slip_bps=200, have_tk=0):
     """Продажа по кривой stonks.pump: 0xcc1a97af на свой jetton-кошелёк.
 
     value и min_out берутся из get_bonding_data, крупная позиция режется,
@@ -924,11 +939,11 @@ def sell_curve(conn, cfg, wallet_id, mint, nano, slip_bps=200):
     nano = int(nano)
     if nano <= 0:
         raise SwapError("нулевой объём")
-    have_tk = token_balance(row["address"], mint)
+    have_tk = int(have_tk or 0) or token_balance(row["address"], mint)
     if have_tk <= 0:
         raise SwapError("на кошельке нет этого токена")
     nano = min(nano, have_tk)
-    jw = jetton_wallet(row["address"], mint)
+    jw = _jw_cached(row["address"], mint)
     have = int(ton.balance(row["address"]) * NANO)
     budget = have - 2_000_000
     if budget <= MIN_SELL_VALUE:
@@ -956,17 +971,17 @@ def sell_curve(conn, cfg, wallet_id, mint, nano, slip_bps=200):
             _hh = rr.get("hash") or ""
             if isinstance(_hh, dict):
                 _hh = _hh.get("hash") or ""
-            st = _msg_ok(_hh) if _hh else None
+            st = _msg_ok(_hh, 1) if _hh else None
             if st is None:
                 _sq = int(rr.get("seqno") or 0)
-                for _i in range(8):
+                for _i in range(6):
                     try:
                         if _sq and ton.seqno(row["address"], fresh=True) > _sq:
                             st = "ok"
                             break
                     except Exception:
                         pass
-                    time.sleep(1.0)
+                    time.sleep(0.8)
             if st == "ok":
                 last = rr
                 break
@@ -979,15 +994,7 @@ def sell_curve(conn, cfg, wallet_id, mint, nano, slip_bps=200):
         min_total += int(q["min_out"])
         budget -= int(q["value"])
         left = nano - sold
-    got = have_tk
-    for _ in range(3):
-        time.sleep(1.5)
-        try:
-            got = token_balance(row["address"], mint)
-        except Exception:
-            continue
-        if got < have_tk:
-            break
+    got = have_tk - sold
     return {"hash": last, "wallet": row["address"], "left_raw": got, "mint": mint,
             "out_raw": out, "sold_raw": sold, "min_out": min_total, "sell_curve": True}
 
@@ -1020,9 +1027,9 @@ def quote_sell(mint, amount_raw, slip_bps=SLIP_BPS):
             "value": fwd + 25_000_000}
 
 
-def sell(conn, cfg, wallet_id, mint, amount_raw, slip_bps=SLIP_BPS):
+def sell(conn, cfg, wallet_id, mint, amount_raw, slip_bps=SLIP_BPS, have_tk=0):
     if is_curve(mint):
-        return sell_curve(conn, cfg, wallet_id, mint, amount_raw, slip_bps)
+        return sell_curve(conn, cfg, wallet_id, mint, amount_raw, slip_bps, have_tk)
     row, phrase = _phrase(conn, cfg, wallet_id)
     if int(amount_raw) <= 0:
         raise SwapError("нулевой объём")
@@ -1129,15 +1136,15 @@ def token_meta(mint):
 
 def sell_pct(conn, cfg, wallet_id, mint, pct, slip_bps=SLIP_BPS):
     row, _ = _phrase(conn, cfg, wallet_id)
-    have = _bal_retry(row["address"], mint)
-    if have <= 0:
-        raise SwapError("на кошельке нет этого токена")
     pr = conn.execute(
         "SELECT amount_raw FROM positions WHERE wallet_id = ? AND mint = ?"
         " AND status = 'open' ORDER BY id DESC LIMIT 1", (wallet_id, mint)).fetchone()
     pos_amt = int((pr["amount_raw"] if pr else 0) or 0)
+    have = pos_amt if pos_amt > 0 else _bal_retry(row["address"], mint)
+    if have <= 0:
+        raise SwapError("на кошельке нет этого токена")
     base = min(pos_amt, have) if pos_amt > 0 else have
     amount = base if pct >= 100 else max(1, base * pct // 100)
     if amount > have:
         amount = have
-    return sell(conn, cfg, wallet_id, mint, amount, slip_bps)
+    return sell(conn, cfg, wallet_id, mint, amount, slip_bps, base)
