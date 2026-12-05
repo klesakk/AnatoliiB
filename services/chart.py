@@ -106,6 +106,24 @@ def _fetch(pool: str, tf: str = "15", limit: int = 80, net: str = "solana") -> l
     except Exception:
         return _ton_candles(pool, tf, limit) if net == "ton" else []
 
+def _densify(data: list, target: int = 48) -> list:
+    n = len(data)
+    if n < 2 or n >= target:
+        return data
+    out = []
+    for i in range(target):
+        t = i / (target - 1) * (n - 1)
+        a1 = int(t)
+        b1 = min(a1 + 1, n - 1)
+        f = t - a1
+        c0 = float(data[a1]["c"])
+        c1 = float(data[b1]["c"])
+        c = c0 + (c1 - c0) * f
+        o = out[-1]["c"] if out else c
+        out.append({"o": o, "h": max(o, c) * 1.0008, "l": min(o, c) * 0.9992, "c": c})
+    return out
+
+
 _CACHE = {}
 
 def candles(pool: str, tf: str = "15", limit: int = 80, net: str = "solana",
@@ -122,13 +140,15 @@ def candles(pool: str, tf: str = "15", limit: int = 80, net: str = "solana",
         _sub = "60" if tf == "240" else "240"
         _k = 4 if tf == "240" else 6
         try:
-            _b = _fetch(pool, _sub, limit * _k, net)
+            _b = candles(pool, _sub, limit * _k, net) if _sub == "240" else _fetch(pool, _sub, limit * _k, net)
             if _b:
                 data = _agg(_b, _k)[-limit:]
         except Exception:
             pass
     if not data and hit and hit[1]:
         return hit[1]
+    if 2 <= len(data) < 24:
+        data = _densify(data, 48)
     _CACHE[key] = (_t.time(), data)
     return data
 

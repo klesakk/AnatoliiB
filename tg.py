@@ -4147,6 +4147,12 @@ async def cb_buy_go(cb: CallbackQuery, state: FSMContext):
                     (wid, mint, 0, int(lamports), None))
                 c.commit()
                 _pid = _pc.lastrowid
+                _b0 = 0
+                try:
+                    _wa = c.execute("SELECT address FROM wallets WHERE id = ?", (wid,)).fetchone()
+                    _b0 = TT.token_balance(_wa["address"], mint)
+                except Exception:
+                    _b0 = 0
                 try:
                     r = TT.buy(c, cfg, wid, mint, lamports, slip)
                 except Exception:
@@ -4158,7 +4164,7 @@ async def cb_buy_go(cb: CallbackQuery, state: FSMContext):
                 _have = 0
                 for _ in range(6):
                     try:
-                        _have = TT.token_balance(_w["address"], mint)
+                        _have = TT.token_balance(_w["address"], mint) - _b0
                     except Exception:
                         _have = 0
                     if _have > 0:
@@ -4172,11 +4178,12 @@ async def cb_buy_go(cb: CallbackQuery, state: FSMContext):
                     _dec = int(TT.token_meta(mint).get("decimals") or 9)
                 except Exception:
                     _dec = 9
-                _ep = Pos.entry_price(int(lamports), got, _dec)
+                _ep = Pos.entry_price(int(lamports), _have, _dec)
                 c.execute(
                     "UPDATE positions SET amount_raw = ?, amount_start = ?, spent_start = ?,"
-                    " entry_price = ?, token_decimals = ?, status = 'open' WHERE id = ?",
-                    (got, got, int(lamports), _ep, _dec, _pid))
+                    " entry_price = ?, token_decimals = ?, base_bal = ?, status = 'open'"
+                    " WHERE id = ?",
+                    (_have, _have, int(lamports), _ep, _dec, _b0, _pid))
                 c.commit()
                 return "ton:" + (r.get("hash") or r["wallet"]), int(r["out_raw"]), _pid
             sig, q = T.buy(c, cfg, wid, mint, lamports, slip)
@@ -6518,10 +6525,11 @@ async def _ton_watch_loop(bot: Bot):
                     def fixamt(p=dpid, v=have):
                         c = _conn()
                         try:
-                            r2 = c.execute("SELECT amount_raw FROM positions WHERE id = ?",
-                                           (p,)).fetchone()
+                            r2 = c.execute("SELECT amount_raw, base_bal FROM positions"
+                                           " WHERE id = ?", (p,)).fetchone()
                             old = int(r2["amount_raw"] or 0) if r2 else 0
-                            if old == v:
+                            v = v - int((r2["base_bal"] if r2 else 0) or 0)
+                            if v <= 0 or old == v:
                                 return
                             c.execute("UPDATE positions SET amount_raw = ?"
                                       " WHERE id = ? AND status = 'open'", (str(v), p))
