@@ -1372,7 +1372,8 @@ async def screen_positions(bot: Bot, uid: int, chat_id: int):
             tp = (tval - tsp) / tsp * 100
             out.insert(2, "вложено <b>%s %s</b> · PnL <b>%+.1f%%</b>"
                        % (sol_str(tsp), _u, tp))
-        kb2.append([Btn("Обновить", "m:pos", "set", "primary")])
+        kb2.append([Btn("К позициям", "m:pos", "back", "primary"),
+                    Btn("Обновить", "m:pos", "set", "primary")])
         kb2.append([Btn("История", "m:hist", "hist", "primary")])
         kb2.append([Btn("Меню", "m:main", "home")])
         return out, kb2
@@ -4836,6 +4837,7 @@ async def ton_pos_card(uid: int, pid: int, sig: str = "", fresh: bool = False):
         [Btn("График", f"ch:{pid}", "hist", "primary"),
          Btn("Лимиты", "m:lim", "shield", "primary")],
         [Btn("Обновить", f"pr:{pid}", "bolt", "primary")],
+        [Btn("К позициям", "m:pos", "back", "primary")],
         [Btn("Меню", "m:main", "home", "primary")]])
     if m.get("mint"):
         _kr = list(kb.inline_keyboard)
