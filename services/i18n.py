@@ -2380,6 +2380,8 @@ _EXTRA.update({"Админка": {"en": "Admin", "zh": "管理", "es": "Admin", 
 _EXTRA.update({"Повторить": {"en": "Retry", "zh": "重试", "es": "Repetir", "tr": "Tekrar"}})
 
 _EXTRA.update({"повторить": {"en": "Retry", "zh": "重试", "es": "Repetir", "tr": "Tekrar"}, "потолок поднят, повторяю": {"en": "limit raised, retrying", "zh": "上限已提高，重试", "es": "límite subido, repito", "tr": "tavan yükseltildi, tekrar"}})
+_EXTRA.update({"тормозит": {"en": "lagging", "zh": "卡顿", "es": "va lento", "tr": "yavaş"}, "ответа": {"en": "response", "zh": "响应", "es": "respuesta", "tr": "yanıt"}})
+_EXTRA.update({"повторяю": {"en": "retrying", "zh": "重试中", "es": "reintento", "tr": "tekrar deniyorum"}})
 
 _EXTRA.update({"поднять лимит": {"en": "Raise limit", "zh": "提高限额", "es": "Subir límite", "tr": "Limiti yükselt"}})
 

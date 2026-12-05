@@ -264,12 +264,23 @@ async def _buy_ton(bot, cfg, uid: int, mint: str, nano: int, tag: str,
 
 async def _confirm(bot, cfg, uid: int, pid: int, addr: str, mint: str, base: int):
     def poll():
-        for _ in range(12):
+        for _ in range(30):
             time.sleep(2)
             try:
                 v = TT.token_balance(addr, mint) - base
             except Exception:
-                continue
+                v = 0
+            if v <= 0:
+                try:
+                    _m = ton.addr_friendly(mint)
+                    for _j in ton.jettons(addr):
+                        if ton.addr_friendly(_j["mint"]) == _m:
+                            _alt = int(_j["amount"]) - base
+                            if _alt > v:
+                                v = _alt
+                            break
+                except Exception:
+                    pass
             if v > 0:
                 return v
         return 0

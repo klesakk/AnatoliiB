@@ -468,6 +468,8 @@ def buy(conn, cfg, wallet_id, mint, nano, slip_bps=SLIP_BPS, quick=False, have_h
         q["value"] = v
     q["gas"] = max(int(q["gas"]), 70_000_000)
     base = _bal_retry(row["address"], mint)
+    if os.environ.get("TT_DEBUG"):
+        print("dbg base=%d value=%d ver=%s" % (base, int(q["value"]), q.get("ver")), flush=True)
     if int(q.get("ver") or 2) == 1:
         pm = q.get("pton_master") or ""
         my_pton = jetton_wallet(row["address"], pm)
@@ -499,52 +501,97 @@ def buy(conn, cfg, wallet_id, mint, nano, slip_bps=SLIP_BPS, quick=False, have_h
     if quick:
         res.update(mint=mint, out_raw=q["ask_units"], filled=0, min_out=q["min_out"])
         return res
-    want = int(q["min_out"])
     got = 0
-    seen = False
     fails = 0
-    for _i in range(10):
-        time.sleep(0.3 if _i < 5 else 0.7)
-        try:
-            got = token_balance(row["address"], mint) - base
-            seen = True
-            fails = 0
-        except Exception:
-            fails += 1
-        if got > 0:
-            break
-    _sent = bool(sq_used) and _applied(row["address"], sq_used, False)
-    if got <= 0 and _sent:
+    applied = False
+    failed = ""
+
+    def _tx_of(h):
         for _ in range(3):
-            time.sleep(0.8)
-            got = token_balance(row["address"], mint) - base
-            if got > 0:
-                break
-    if got <= 0 and not _sent:
-        try:
-            q2 = quote_buy(mint, nano, min(2000, max(300, int(slip_bps or 500) * 2)))
-        except Exception:
-            q2 = None
-        if q2:
             try:
-                body2 = _swap_body(row["address"], q2["min_out"], q2["ask_wallet"], fwd_gas=0)
-                payload2 = _ton_transfer_body(row["address"], nano, body2)
-                _send(phrase, row["derivation_index"], q2["pay_to"], int(q2["value"]),
-                      payload2, row["version"] or "", reserve=1_000_000,
-                      me=row["address"], have=have)
-                for _j in range(8):
-                    time.sleep(0.3 if _j < 4 else 0.7)
-                    got = token_balance(row["address"], mint) - base
-                    if got > 0:
-                        break
-                if got > 0:
-                    q = q2
-                    seen = True
+                d = ton._get("/v2/blockchain/messages/%s/transaction" % h, None, 2, 0)
+                if d:
+                    return d
             except Exception:
                 pass
-    if not seen and fails:
-        got = int(q["ask_units"])
-    if got <= 0:
+            time.sleep(0.7)
+        return None
+
+    def _check(h, sq):
+        nonlocal applied, failed
+        if h:
+            tx = _tx_of(h)
+            if tx:
+                cp = (tx.get("compute_phase") or {}).get("exit_code")
+                ap = (tx.get("action_phase") or {}).get("result_code")
+                ab = bool((tx.get("description") or {}).get("aborted"))
+                if ab or (cp not in (None, 0)) or (ap not in (None, 0)):
+                    failed = "exit %s / result %s" % (cp, ap)
+                else:
+                    applied = True
+                return
+        if sq:
+            for _i in range(8):
+                try:
+                    if ton.seqno(row["address"], fresh=True) > sq:
+                        applied = True
+                        return
+                except Exception:
+                    pass
+                time.sleep(1.0)
+
+    def _wait_tokens(rounds, first=0.4, delay=1.0):
+        nonlocal got, fails
+        for _i in range(rounds):
+            time.sleep(first if _i < 6 else delay)
+            try:
+                got = token_balance(row["address"], mint) - base
+                fails = 0
+            except Exception:
+                fails += 1
+            if got <= 0:
+                try:
+                    _m = ton.addr_friendly(mint)
+                    for _j in ton.jettons(row["address"]):
+                        if ton.addr_friendly(_j["mint"]) == _m:
+                            _alt = int(_j["amount"]) - base
+                            if _alt > got:
+                                got = _alt
+                            break
+                except Exception:
+                    pass
+            if os.environ.get("TT_DEBUG"):
+                print("dbg poll %d got=%d applied=%s failed=%s" % (_i, got, applied, failed), flush=True)
+            if got > 0:
+                return True
+        return False
+
+    if not _wait_tokens(8):
+        _check(res.get("hash") or "", sq_used)
+        if not applied and not failed:
+            try:
+                q2 = quote_buy(mint, nano, min(2000, max(300, int(slip_bps or 500) * 2)))
+            except Exception:
+                q2 = None
+            if q2:
+                try:
+                    body2 = _swap_body(row["address"], q2["min_out"], q2["ask_wallet"], fwd_gas=0)
+                    payload2 = _ton_transfer_body(row["address"], nano, body2)
+                    r2 = _send(phrase, row["derivation_index"], q2["pay_to"], int(q2["value"]),
+                               payload2, row["version"] or "", reserve=1_000_000,
+                               me=row["address"], have=have)
+                    _check(r2.get("hash") or "", int(r2.get("seqno") or 0))
+                    if applied and _wait_tokens(8):
+                        q = q2
+                except Exception:
+                    pass
+    if applied and got <= 0:
+        _wait_tokens(10, 1.5, 1.5)
+        if got <= 0:
+            got = int(q["ask_units"])
+    if failed and got <= 0:
+        raise SwapError("жетоны не пришли, TON вернулся рефандом · " + failed)
+    if got <= 0 and not applied:
         try:
             _x = ton.last_exit(row["address"])
         except Exception:
