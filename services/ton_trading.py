@@ -236,7 +236,8 @@ def _transient(e) -> bool:
     return ("-701" in m or "cannot apply external" in m or "duplicate" in m
             or "seqno" in m or "timeout" in m or "429" in m or "rate" in m)
 
-def _send_v5(phrase, to_addr, value, payload, tk=False, reserve=TON_RESERVE, have=None):
+def _send_v5(phrase, to_addr, value, payload, tk=False, reserve=TON_RESERVE, have=None,
+              bounce=True):
     from pytoniq import Address as PAddress
     from pytoniq_core import begin_cell, Cell as PCell, WalletMessage
     from pytoniq.contract.wallets.wallet_v5 import (
@@ -261,7 +262,7 @@ def _send_v5(phrase, to_addr, value, payload, tk=False, reserve=TON_RESERVE, hav
     body = PCell.one_from_boc(payload.to_boc(False)) if payload is not None else PCell.empty()
     inner = (begin_cell().store_uint(0, 1).store_uint(1, 1).store_uint(1, 1).store_uint(0, 1)
              .store_uint(0, 2).store_address(PAddress(to_addr)).store_coins(int(value))
-             .store_uint(0, 1).store_coins(0).store_coins(0).store_uint(0, 64).store_uint(0, 32)
+             .store_uint(1 if bounce else 0, 1).store_coins(0).store_coins(0).store_uint(0, 64).store_uint(0, 32)
              .store_uint(0, 1).store_uint(1, 1)
              .store_ref(body).end_cell())
     lk = _lk(me)
@@ -346,12 +347,13 @@ def _pick(phrase, index, version, addr_hint="", have_hint=0):
 
 
 def _send(phrase, index, to_addr, value, payload, version="v4r2", reserve=TON_RESERVE,
-          me="", have=0):
+          me="", have=0, bounce=True):
     version, me, have = _pick(phrase, index, version, me, have)
     if have < int(value) + reserve - 1_500_000:
         raise SwapError(f"мало TON: {have / NANO:.4f}")
     if version in ("v5tk", "v5"):
-        return _send_v5(phrase, to_addr, value, payload, tk=(version == "v5tk"), reserve=reserve, have=have)
+        return _send_v5(phrase, to_addr, value, payload, tk=(version == "v5tk"),
+                        reserve=reserve, have=have, bounce=bounce)
     w = wallet.ton_wallet(phrase, index)
     cell = TsCell.one_from_boc(payload.to_boc(False)) if payload is not None else None
     lk = _lk(me)
@@ -372,7 +374,8 @@ def _send(phrase, index, to_addr, value, payload, version="v4r2", reserve=TON_RE
                         sq = ton.seqno(me, fresh=True)
                     except Exception:
                         pass
-                msg = w.create_transfer_message(to_addr=to_addr, amount=int(value), seqno=sq, payload=cell)
+                msg = w.create_transfer_message(to_addr=to_addr, amount=int(value), seqno=sq,
+                                         payload=cell, bounce=bounce)
                 return {"wallet": me, "seqno": sq,
                         "hash": ton.send_boc(msg["message"].to_boc(False))}
             except Exception as e:
@@ -1057,9 +1060,17 @@ def withdraw(conn, cfg, wallet_id, to, nano):
     if nano <= 0:
         raise SwapError("нулевой объём")
     to = ton.raw(ton.addr_friendly(to))
+    bounce = True
+    try:
+        _acc = ton._get("/v2/accounts/%s" % to, None, 2, 0) or {}
+        if (_acc.get("status") or "") in ("uninit", "nonexist", "non-existing"):
+            bounce = False
+    except Exception:
+        pass
     st = None
     for _try in range(2):
-        r = _send(phrase, row["derivation_index"], to, nano, None, row["version"] or "")
+        r = _send(phrase, row["derivation_index"], to, nano, None, row["version"] or "",
+                  bounce=bounce)
         h = r.get("hash") or ""
         if isinstance(h, dict):
             h = h.get("hash") or ""
