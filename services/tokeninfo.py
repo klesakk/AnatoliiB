@@ -448,7 +448,7 @@ def search(q: str, limit: int = 8, chain: str = "") -> list:
         rows = list(out.values())
     rows.sort(key=lambda x: (_rank(x, q), -x["liq"]))
     try:
-        _im = {a.get("mint"): a.get("image_url") or "" for a in _assets()}
+        _im = {a.get("mint"): a.get("icon") or "" for a in _assets()}
         for x in rows:
             if not x.get("icon"):
                 x["icon"] = _im.get(x["mint"]) or ""
