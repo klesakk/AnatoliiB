@@ -1372,8 +1372,7 @@ async def screen_positions(bot: Bot, uid: int, chat_id: int):
             tp = (tval - tsp) / tsp * 100
             out.insert(2, "вложено <b>%s %s</b> · PnL <b>%+.1f%%</b>"
                        % (sol_str(tsp), _u, tp))
-        kb2.append([Btn("К позициям", "m:pos", "back", "primary"),
-                    Btn("Обновить", "m:pos", "set", "primary")])
+        kb2.append([Btn("Обновить", "m:pos", "set", "primary")])
         kb2.append([Btn("История", "m:hist", "hist", "primary")])
         kb2.append([Btn("Меню", "m:main", "home")])
         return out, kb2
