@@ -6583,7 +6583,7 @@ async def inl_search(q: InlineQuery):
         _ch = "TON" if (r.get("chain") or "") == "ton" else "SOL"
         desc = (f"{_ch} • FDV: {TI.compact(r['fdv'])} • {r['price']}$ • LIQ: {TI.compact(r['liq'])} • "
                 f"VOL: {TI.compact(r['vol'])} • 24h: {sign}{r['chg24']:.0f}%")
-        body = (f"{em('logo', '💎')} <b>{r['symbol']}</b> · {esc(r['name'])}\n"
+        body = (f"💜 <b>{r['symbol']}</b> · {esc(r['name'])}\n"
                 f"<code>{r['mint']}</code>\n"
                 f"цена: <b>{r['price']}$</b>\n"
                 f"FDV: {TI.compact(r['fdv'])} · LIQ: {TI.compact(r['liq'])} · VOL: {TI.compact(r['vol'])}\n"
@@ -6591,7 +6591,7 @@ async def inl_search(q: InlineQuery):
                 f"<a href=\"{TI.chart_url(r['mint'], r['pair'])}\">график</a>")
         res.append(InlineQueryResultArticle(
             id=r["mint"],
-            title=f"{r['symbol']} ({r['name']})",
+            title=f"💜 {r['symbol']} · {r['name']}",
             description=desc,
             thumb_url=r["icon"] or None,
             input_message_content=InputTextMessageContent(message_text=body, parse_mode="HTML")))
