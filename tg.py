@@ -5296,6 +5296,10 @@ async def st_wd_amount(m: Message, state: FSMContext):
         finally:
             c.close()
 
+    await render(m.bot, chat_id, uid,
+                 f"⏳ <b>Отправляю {sol_str(lamports / LAMPORTS)} {unit}</b>\n{DIV}\n"
+                 f"на <code>{short(to, 8)}</code>\n"
+                 "<i>подписываю и отправляю в сеть, жду подтверждения…</i>")
     try:
         sig = await asyncio.to_thread(send)
     except Exception as e:
