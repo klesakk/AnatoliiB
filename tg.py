@@ -39,8 +39,6 @@ def _tx_url(sig: str) -> str:
         return "https://tonviewer.com/message/" + sig[4:]
     return "https://solscan.io/tx/" + sig
 
-import services.engines as engines
-
 logging.basicConfig(level=logging.INFO)
 
 cfg = config.load()
@@ -60,6 +58,7 @@ MINT_RE = re.compile(r"[1-9A-HJ-NP-Za-km-z]{32,44}")
 TON_RE = re.compile(r"(?:EQ|UQ|kQ|0Q)[A-Za-z0-9_\-]{42,50}")
 EMOJI_PATH = os.path.join("data", "emoji.json")
 SNIPE_PATH = os.path.join("data", "snipe.json")
+DEP_PATH = os.path.join("data", "snipe_dep.json")
 COPY_PATH = os.path.join("data", "copy.json")
 BANNER = os.path.join("data", "banner.png")
 ADMIN_IMG = "/opt/pumprdr/data/admin.jpg"
@@ -179,6 +178,7 @@ class S(StatesGroup):
     sos = State()
     sell_pct = State()
     snipe_amt = State()
+    snipe_dep = State()
     copy_target = State()
     copy_pct = State()
     emoji = State()
@@ -229,8 +229,8 @@ def em(key: str, fallback: str) -> str:
 def strip_emoji(text: str) -> str:
     return re.sub(r"</?tg-emoji[^>]*>", "", text)
 
-def Btn(text, data=None, icon=None, style=None, url=None, sw=None):
-    text = i18n.localize(CUR["v"], text)
+def Btn(text, data=None, icon=None, style=None, url=None, sw=None, lang=None):
+    text = i18n.localize(lang or CUR["v"], text)
     base = {"text": text}
     if url:
         base["url"] = url
@@ -419,6 +419,8 @@ def migrate():
         c.execute("ALTER TABLE positions ADD COLUMN pnl_lamports INTEGER")
     if "token_decimals" not in cp:
         c.execute("ALTER TABLE positions ADD COLUMN token_decimals INTEGER")
+    if "source_addr" not in cp:
+        c.execute("ALTER TABLE positions ADD COLUMN source_addr TEXT")
     c.execute("CREATE TABLE IF NOT EXISTS ton_snap (addr TEXT PRIMARY KEY, ton TEXT, jettons TEXT, ts TEXT)")
     c.execute("""CREATE TABLE IF NOT EXISTS favorites (\n        id INTEGER PRIMARY KEY AUTOINCREMENT,\n        client_id INTEGER NOT NULL,\n        mint TEXT NOT NULL,\n        symbol TEXT,\n        created_at TEXT,\n        UNIQUE(client_id, mint))""")
     c.execute("""CREATE TABLE IF NOT EXISTS orders (\n        id INTEGER PRIMARY KEY AUTOINCREMENT,\n        client_id INTEGER NOT NULL,\n        wallet_id INTEGER NOT NULL,\n        mint TEXT NOT NULL,\n        symbol TEXT,\n        side TEXT NOT NULL,\n        kind TEXT NOT NULL,\n        target REAL NOT NULL,\n        lamports INTEGER,\n        pct INTEGER,\n        status TEXT NOT NULL DEFAULT 'open',\n        created_at TEXT,\n        done_at TEXT)""")
@@ -664,11 +666,40 @@ def snipe_cfg(uid: int) -> dict:
     d = _load_json(SNIPE_PATH).get(str(uid)) or {}
     return {"on": bool(d.get("on")), "min_liq": int(d.get("min_liq", 300)),
             "amount": int(d.get("amount", 10_000_000)),
+            "mode": d.get("mode") or "fix", "pct": int(d.get("pct", 5)),
             "max_open": int(d.get("max_open", 0))}
+
+
+def snipe_deps(uid: int) -> list[dict]:
+    d = _load_json(DEP_PATH).get(str(uid)) or []
+    out = []
+    for it in d:
+        if not isinstance(it, dict):
+            continue
+        a = (it.get("a") or "").strip()
+        if a:
+            out.append({"a": a, "on": 1 if it.get("on", 1) else 0})
+    return out
+
+def copy_items(uid: int) -> list[dict]:
+    d = _load_json(COPY_PATH).get(str(uid)) or {}
+    out = []
+    for it in (d.get("items") or []):
+        t = (it.get("t") or "").strip()
+        if t:
+            out.append({"t": t, "on": 1 if it.get("on", 1) else 0})
+    if not out and (d.get("target") or "").strip():
+        out.append({"t": d["target"].strip(), "on": 1})
+    return out
+
 
 def copy_cfg(uid: int) -> dict:
     d = _load_json(COPY_PATH).get(str(uid)) or {}
-    return {"target": d.get("target") or "", "pct": int(d.get("pct", 5))}
+    items = copy_items(uid)
+    act = [x["t"] for x in items if x["on"]]
+    return {"target": (act[0] if act else (items[0]["t"] if items else "")),
+            "pct": int(d.get("pct", 5)), "mode": d.get("mode") or "pct",
+            "amount": int(d.get("amount", 10_000_000)), "items": items}
 
 def credit_ref(seller_uid: int, out_sol: float):
     reward = out_sol * FEE_PCT / 100 * REF_PCT / 100
@@ -1288,14 +1319,17 @@ async def screen_positions(bot: Bot, uid: int, chat_id: int):
             try:
                 cur = 0.0
                 try:
-                    _pt = Pos.current_price_ton(p)
-                except Exception:
-                    _pt = 0.0
-                if _pt > 0 and _usd:
-                    cur = _pt * _usd
-                else:
                     snap = TI.snapshot(p["mint"])
                     cur = snap.get("price") or 0
+                except Exception:
+                    cur = 0.0
+                if not cur:
+                    try:
+                        _pt = Pos.current_price_ton(p)
+                    except Exception:
+                        _pt = 0.0
+                    if _pt > 0 and _usd:
+                        cur = _pt * _usd
                 ent = float(p["entry_price"] or 0)
                 if not ent:
                     ent = Pos.entry_price(p["spent_lamports"], p["amount_raw"],
@@ -1500,60 +1534,197 @@ async def screen_copy(bot: Bot, uid: int, chat_id: int, note: str = ""):
         await screen_need_wallet(bot, uid, chat_id, "copy")
         return
     cfgc = copy_cfg(uid)
-    target = cfgc["target"]
+    items = cfgc["items"]
+    act = sum(1 for x in items if x["on"])
     text = (f"{em('star','⭐️')} <b>Копитрейдинг</b>\n{DIV}\n"
             + (f"{note}\n{DIV}\n" if note else "")
-            + "<i>Бот повторяет покупки выбранного кошелька своим размером.</i>\n"
-            f"{DIV}\n"
-            f"источник: {f'<code>{short(target, 6)}</code>' if target else '<i>не задан</i>'}\n"
-            f"размер копии: <b>{cfgc['pct']}%</b> от свободного баланса\n"
-            f"статус: <b>{'включено' if target else 'выключено'}</b>")
-    rows = [[Btn("Указать кошелёк", "copy:set", "wal", "success")],
-            [Btn(f"{p}%", f"copy:p:{p}", "coin") for p in (2, 5, 10)],
-            [Btn("Свой %", "copy:p:custom", "set", "primary")],
-            [Btn("Выключить", "copy:off", "cross", "danger")],
-            [Btn("Меню", "m:main", "home", "primary")]]
+            + "<i>Бот повторяет покупки кошельков-источников своим размером.</i>\n"
+            f"{DIV}\n")
+    if items:
+        for i, it in enumerate(items, 1):
+            text += f"{i}. {'🟢' if it['on'] else '⚪️'} <code>{short(it['t'], 6)}</code>\n"
+        text += f"{DIV}\nисточников: <b>{act}</b> из {len(items)}\n"
+    else:
+        text += "источники: <i>не заданы</i>\n"
+    _sz = (f"{sol_str(cfgc['amount'] / LAMPORTS)} {unit_of(chain_of(uid))}"
+           if cfgc["mode"] == "fix" else f"{cfgc['pct']}% от свободного баланса")
+    text += (f"размер копии: <b>{_sz}</b>\n"
+             f"статус: <b>{'включено' if act else 'выключено'}</b>")
+    rows = [[Btn("Добавить кошелёк", "copy:set", "wal", "success")]]
+    for i, it in enumerate(items):
+        rows.append([Btn(("🟢 " if it["on"] else "⚪️ ") + short(it["t"], 5),
+                         f"copy:t:{i}", "check" if it["on"] else "cross",
+                         "success" if it["on"] else "primary"),
+                     Btn("✕", f"copy:d:{i}", "cross", "danger")])
+    rows.append([Btn("TON", "copy:m:fix", "coin",
+                     "success" if cfgc["mode"] == "fix" else "primary"),
+                 Btn("% баланса", "copy:m:pct", "coin",
+                     "success" if cfgc["mode"] == "pct" else "primary")])
+    if cfgc["mode"] == "fix":
+        rows.append([Btn("0.005", "copy:a:5000000", "coin"),
+                     Btn("0.01", "copy:a:10000000", "coin"),
+                     Btn("0.02", "copy:a:20000000", "coin")])
+    else:
+        rows.append([Btn(f"{p}%", f"copy:p:{p}", "coin") for p in (2, 5, 10)])
+    rows.append([Btn("Своя сумма" if cfgc["mode"] == "fix" else "Свой %",
+                     "copy:p:custom", "set", "primary")])
+    if act:
+        rows.append([Btn("Выключить всё", "copy:off", "cross", "danger")])
+    rows.append([Btn("Меню", "m:main", "home", "primary")])
     await render(bot, chat_id, uid, text, InlineKeyboardMarkup(inline_keyboard=rows))
 
 async def screen_snipe(bot: Bot, uid: int, chat_id: int, note: str = ""):
     if not await has_wallet(uid):
         STATE_DATA.setdefault(uid, {})["pending"] = "snipe"
-        await screen_need_wallet(bot, uid, chat_id, "snipe")
+        await screen_need_wallet(bot, uid, chat_id, "снайп")
         return
     c = snipe_cfg(uid)
+    deps = snipe_deps(uid)
+    _don = [d for d in deps if d["on"]]
+    _sz = (f"{c['pct']}% от баланса" if c["mode"] == "pct"
+           else f"{sol_str(c['amount'] / LAMPORTS)} {unit_of(chain_of(uid))}")
     text = (f"{em('rocket','🚀')} <b>Снайпы</b>\n{DIV}\n"
             + (f"{note}\n{DIV}\n" if note else "")
-            + "<i>Бот слушает свежие минты и покупает сам, если минт проходит фильтры "
-            "и проверку прав. Заходить стоит в первые минуты, дальше цена улетает.</i>\n"
+            + "<i>Бот сам покупает свежие минты, пока ты не у экрана. Два режима: по всем "
+            "новым пулам с фильтром глубины и по деплойерам — только минты выбранных "
+            "кошельков.</i>\n"
+            f"{DIV}\n"
+            "<b>Что проверяется перед входом</b>\n"
+            "<i>возраст минта до 45 минут · глубина пула не ниже порога · вердикт по "
+            "токену (honeypot, права, налоги) · нет уже открытой позиции по этому минту · "
+            "лимит одновременных позиций</i>\n"
+            f"{DIV}\n"
+            "<b>Что не проверяется</b>\n"
+            "<i>соцсети, держатели, история деплойера. Всё считается по публичным данным, "
+            "быстрый вход не отменяет риска.</i>\n"
             f"{DIV}\n"
             f"статус: <b>{'включено' if c['on'] else 'выключено'}</b>\n"
             f"фильтр ликвидности: <b>≥ ${c['min_liq']}</b>\n"
-            f"сумма входа: <b>{sol_str(c['amount'] / LAMPORTS)} {unit_of(chain_of(uid))}</b>\n"
-            f"{DIV}\n"
-            "<i>Фильтр — это глубина пула: ниже $300 двигаешь цену сам, выше $3K уже поздно. "
-            "Сумма — сколько тратить на вход.</i>")
+            f"сумма входа: <b>{_sz}</b>\n"
+            f"деплойеры: <b>{len(_don)} из {len(deps)}</b>")
     rows = [[Btn("Выключить" if c["on"] else "Включить",
                  "snipe:off" if c["on"] else "snipe:on",
                  "cross" if c["on"] else "check", "danger" if c["on"] else "success")],
             [Btn("≥ $300", "snipe:liq:300", "coin"),
              Btn("≥ $1K", "snipe:liq:1000", "coin"),
              Btn("≥ $3K", "snipe:liq:3000", "coin")],
-            [Btn("0.005", "snipe:amt:5000000", "coin"),
-             Btn("0.01", "snipe:amt:10000000", "coin"),
-             Btn("0.02", "snipe:amt:20000000", "coin")],
-            [Btn("Своя сумма", "snipe:x", "set", "primary")],
-            [Btn("Меню", "m:main", "home", "primary")]]
+            [Btn("TON", "snipe:m:fix", "coin",
+                 "success" if c["mode"] == "fix" else "primary"),
+             Btn("% баланса", "snipe:m:pct", "coin",
+                 "success" if c["mode"] == "pct" else "primary")]]
+    if c["mode"] == "pct":
+        rows.append([Btn(f"{p}%", f"snipe:pct:{p}", "coin") for p in (2, 5, 10)])
+    else:
+        rows.append([Btn("0.005", "snipe:amt:5000000", "coin"),
+                     Btn("0.01", "snipe:amt:10000000", "coin"),
+                     Btn("0.02", "snipe:amt:20000000", "coin")])
+    rows.append([Btn("Свой %" if c["mode"] == "pct" else "Своя сумма",
+                     "snipe:x", "set", "primary")])
+    for _i, _d in enumerate(deps):
+        rows.append([Btn(("● " if _d["on"] else "○ ") + short(_d["a"], 8),
+                         f"snipe:d:t:{_i}", "check" if _d["on"] else "cross",
+                         "success" if _d["on"] else "primary"),
+                     Btn("✕", f"snipe:d:x:{_i}", "cross", "danger")])
+    rows.append([Btn("Добавить деплойера", "snipe:d:add", "plus", "primary")])
+    rows.append([Btn("Меню", "m:main", "home", "primary")])
     await render(bot, chat_id, uid, text, InlineKeyboardMarkup(inline_keyboard=rows))
+
+
+@dp.callback_query(F.data == "snipe:d:add")
+async def cb_dep_add(cb: CallbackQuery, state: FSMContext):
+    await cb.answer()
+    await state.set_state(S.snipe_dep)
+    await render(cb.bot, cb.message.chat.id, cb.from_user.id,
+                 f"{em('star','⭐️')} <b>Деплойер</b>\n{DIV}\n"
+                 "<i>Пришли адрес кошелька, который деплоит монеты. Как только он выпустит "
+                 "жетон, бот купит его в первую очередь.</i>", kb_back())
+
+
+@dp.message(S.snipe_dep, ~F.text.startswith("/"))
+async def st_dep(m: Message, state: FSMContext):
+    uid = m.from_user.id
+    _sp = (m.text or "").strip().split()
+    a = ""
+    if _sp:
+        try:
+            a = ton.addr_friendly(_sp[0])
+        except Exception:
+            a = ""
+    if not a:
+        await m.answer("не похоже на адрес TON — пришли EQ… или UQ…")
+        return
+    await state.clear()
+    data = _load_json(DEP_PATH)
+    lst = [x for x in (data.get(str(uid)) or []) if isinstance(x, dict)]
+    if any((x.get("a") or "") == a for x in lst):
+        await screen_snipe(m.bot, uid, m.chat.id, "такой деплойер уже добавлен")
+        return
+    lst.append({"a": a, "on": 1})
+    data[str(uid)] = lst
+    _save_json(DEP_PATH, data)
+    await screen_snipe(m.bot, uid, m.chat.id, f"добавлен <code>{a}</code>")
+
+
+@dp.callback_query(F.data.startswith("snipe:d:t:"))
+async def cb_dep_tog(cb: CallbackQuery):
+    uid = cb.from_user.id
+    _i = int(cb.data.split(":")[3])
+    await cb.answer()
+    data = _load_json(DEP_PATH)
+    lst = [x for x in (data.get(str(uid)) or []) if isinstance(x, dict)]
+    if 0 <= _i < len(lst):
+        lst[_i]["on"] = 0 if lst[_i].get("on", 1) else 1
+        data[str(uid)] = lst
+        _save_json(DEP_PATH, data)
+    await screen_snipe(cb.bot, uid, cb.message.chat.id)
+
+
+@dp.callback_query(F.data.startswith("snipe:d:x:"))
+async def cb_dep_del(cb: CallbackQuery):
+    uid = cb.from_user.id
+    _i = int(cb.data.split(":")[3])
+    await cb.answer()
+    data = _load_json(DEP_PATH)
+    lst = [x for x in (data.get(str(uid)) or []) if isinstance(x, dict)]
+    if 0 <= _i < len(lst):
+        lst.pop(_i)
+        data[str(uid)] = lst
+        _save_json(DEP_PATH, data)
+    await screen_snipe(cb.bot, uid, cb.message.chat.id)
+
+
+@dp.callback_query(F.data.in_({"snipe:m:fix", "snipe:m:pct"}))
+async def cb_snipe_mode(cb: CallbackQuery):
+    uid = cb.from_user.id
+    data = _load_json(SNIPE_PATH)
+    data[str(uid)] = {**snipe_cfg(uid),
+                      "mode": "fix" if cb.data.endswith("fix") else "pct"}
+    _save_json(SNIPE_PATH, data)
+    await cb.answer("режим суммы")
+    await screen_snipe(cb.bot, uid, cb.message.chat.id)
+
+
+@dp.callback_query(F.data.startswith("snipe:pct:"))
+async def cb_snipe_pct(cb: CallbackQuery):
+    uid = cb.from_user.id
+    v = int(cb.data.split(":")[2])
+    data = _load_json(SNIPE_PATH)
+    data[str(uid)] = {**snipe_cfg(uid), "mode": "pct", "pct": v}
+    _save_json(SNIPE_PATH, data)
+    await cb.answer(f"{v}%")
+    await screen_snipe(cb.bot, uid, cb.message.chat.id)
 
 
 @dp.callback_query(F.data == "snipe:x")
 async def cb_snipe_custom(cb: CallbackQuery, state: FSMContext):
     await cb.answer()
+    _pc = snipe_cfg(cb.from_user.id)["mode"] == "pct"
     await state.set_state(S.snipe_amt)
+    _h = ("Сколько процентов от свободного баланса тратить на один снайп? От 1 до 100."
+          if _pc else "Сколько TON тратить на один снайп? От 0.005 до 5.")
     await render(cb.bot, cb.message.chat.id, cb.from_user.id,
-                 f"{em('set','⚙️')} <b>Своя сумма входа</b>\n{DIV}\n"
-                 "Сколько TON тратить на один снайп? От 0.005 до 5.\n"
-                 "<i>Держи в рамках лимита на сделку.</i>", kb_cancel())
+                 f"{em('set','⚙️')} <b>{'Свой процент' if _pc else 'Своя сумма входа'}</b>\n{DIV}\n"
+                 f"{_h}\n<i>Держи в рамках лимита на сделку.</i>", kb_cancel())
 
 
 @dp.message(S.snipe_amt, ~F.text.startswith("/"))
@@ -1563,22 +1734,35 @@ async def st_snipe_amt(m: Message, state: FSMContext):
         await m.delete()
     except Exception:
         pass
-    raw = (m.text or "").replace(",", ".").strip()
+    _pc = snipe_cfg(uid)["mode"] == "pct"
+    raw = (m.text or "").replace("%", "").replace(",", ".").strip()
     try:
         val = float(raw)
     except ValueError:
         await render(m.bot, chat_id, uid,
-                     f"{em('cross','❌')} Нужно число, например <code>0.015</code>.", kb_cancel())
+                     f"{em('cross','❌')} Нужно число, например <code>{'25' if _pc else '0.015'}</code>.",
+                     kb_cancel())
+        return
+    if _pc:
+        if not 1 <= val <= 100:
+            await render(m.bot, chat_id, uid,
+                         f"{em('cross','❌')} Допустимо от 1 до 100 процентов.", kb_cancel())
+            return
+        _d = _load_json(SNIPE_PATH)
+        _d[str(uid)] = {**snipe_cfg(uid), "pct": int(val), "mode": "pct"}
+        _save_json(SNIPE_PATH, _d)
+        await state.clear()
+        await screen_snipe(m.bot, uid, chat_id, f"{em('check','✅')} процент входа: {int(val)}%")
         return
     if not 0.001 <= val <= 10:
         await render(m.bot, chat_id, uid,
-                     f"{em('cross','❌')} Допустимо от 0.001 до 10 SOL.", kb_cancel())
+                     f"{em('cross','❌')} Допустимо от 0.001 до 10 TON.", kb_cancel())
         return
     data = _load_json(SNIPE_PATH)
-    data[str(uid)] = {**snipe_cfg(uid), "amount": int(val * LAMPORTS)}
+    data[str(uid)] = {**snipe_cfg(uid), "amount": int(val * LAMPORTS), "mode": "fix"}
     _save_json(SNIPE_PATH, data)
     await state.clear()
-    await screen_snipe(m.bot, uid, chat_id, f"{em('check','✅')} сумма: {sol_str(val)} SOL")
+    await screen_snipe(m.bot, uid, chat_id, f"{em('check','✅')} сумма: {sol_str(val)} TON")
 
 
 async def screen_referral(bot: Bot, uid: int, chat_id: int, note: str = ""):
@@ -2164,11 +2348,20 @@ async def st_copy_target(m: Message, state: FSMContext):
             await render(m.bot, chat_id, uid,
                          f"{em('cross', '❌')} Адрес не подходит, пришли ещё раз.", kb_cancel())
             return
+    items = copy_items(uid)
+    if any(x["t"] == addr for x in items):
+        note = "этот кошелёк уже в списке"
+    else:
+        items.append({"t": addr, "on": 1})
+        note = "источник добавлен"
     data = _load_json(COPY_PATH)
-    data[str(uid)] = {**copy_cfg(uid), "target": addr}
+    d = data.get(str(uid)) or {}
+    d["items"] = items
+    d["target"] = ""
+    data[str(uid)] = d
     _save_json(COPY_PATH, data)
     await state.clear()
-    await screen_copy(m.bot, uid, chat_id, f"{em('check', '✅')} источник сохранён")
+    await screen_copy(m.bot, uid, chat_id, f"{em('check', '✅')} {note}")
 
 @dp.message(S.copy_pct, ~F.text.startswith("/"))
 async def st_copy_pct(m: Message, state: FSMContext):
@@ -2177,20 +2370,97 @@ async def st_copy_pct(m: Message, state: FSMContext):
         await m.delete()
     except Exception:
         pass
+    _pc = copy_cfg(uid)["mode"] != "fix"
     raw = (m.text or "").replace("%", "").replace(",", ".").strip()
     try:
         pct = float(raw)
     except ValueError:
         pct = 0.0
-    if not (0 < pct <= 100):
-        await render(m.bot, chat_id, uid, f"{em('cross', '❌')} Нужно число от 1 до 100.", kb_cancel())
-        return
-    pct = int(pct) if pct == int(pct) else round(pct, 1)
     data = _load_json(COPY_PATH)
-    data[str(uid)] = {**copy_cfg(uid), "pct": pct}
+    d = data.get(str(uid)) or {}
+    if _pc:
+        if not (0 < pct <= 100):
+            await render(m.bot, chat_id, uid, f"{em('cross', '❌')} Нужно число от 1 до 100.", kb_cancel())
+            return
+        pct = int(pct) if pct == int(pct) else round(pct, 1)
+        d["pct"] = pct
+        d["mode"] = "pct"
+        data[str(uid)] = d
+        _save_json(COPY_PATH, data)
+        await state.clear()
+        await screen_copy(m.bot, uid, chat_id, f"{em('check', '✅')} размер копии {pct}%")
+        return
+    if not 0.005 <= pct <= 5:
+        await render(m.bot, chat_id, uid, f"{em('cross', '❌')} Допустимо от 0.005 до 5 TON.", kb_cancel())
+        return
+    d["amount"] = int(pct * LAMPORTS)
+    d["mode"] = "fix"
+    data[str(uid)] = d
     _save_json(COPY_PATH, data)
     await state.clear()
-    await screen_copy(m.bot, uid, chat_id, f"{em('check', '✅')} размер копии {pct}%")
+    await screen_copy(m.bot, uid, chat_id, f"{em('check', '✅')} сумма копии {sol_str(pct)} TON")
+
+
+@dp.callback_query(F.data.startswith("copy:t:"))
+async def cb_copy_toggle(cb: CallbackQuery):
+    uid = cb.from_user.id
+    i = int(cb.data.split(":")[2])
+    items = copy_items(uid)
+    on = 0
+    if i < len(items):
+        items[i]["on"] = 0 if items[i]["on"] else 1
+        on = items[i]["on"]
+        data = _load_json(COPY_PATH)
+        d = data.get(str(uid)) or {}
+        d["items"] = items
+        d["target"] = ""
+        data[str(uid)] = d
+        _save_json(COPY_PATH, data)
+    await cb.answer("включено" if on else "выключено")
+    await screen_copy(cb.bot, uid, cb.message.chat.id)
+
+
+@dp.callback_query(F.data.startswith("copy:d:"))
+async def cb_copy_del(cb: CallbackQuery):
+    uid = cb.from_user.id
+    i = int(cb.data.split(":")[2])
+    items = copy_items(uid)
+    if i < len(items):
+        items.pop(i)
+        data = _load_json(COPY_PATH)
+        d = data.get(str(uid)) or {}
+        d["items"] = items
+        d["target"] = ""
+        data[str(uid)] = d
+        _save_json(COPY_PATH, data)
+    await cb.answer("удалено")
+    await screen_copy(cb.bot, uid, cb.message.chat.id)
+
+
+@dp.callback_query(F.data.in_({"copy:m:fix", "copy:m:pct"}))
+async def cb_copy_mode(cb: CallbackQuery):
+    uid = cb.from_user.id
+    data = _load_json(COPY_PATH)
+    d = data.get(str(uid)) or {}
+    d["mode"] = "fix" if cb.data.endswith("fix") else "pct"
+    data[str(uid)] = d
+    _save_json(COPY_PATH, data)
+    await cb.answer("режим суммы")
+    await screen_copy(cb.bot, uid, cb.message.chat.id)
+
+
+@dp.callback_query(F.data.startswith("copy:a:"))
+async def cb_copy_amt(cb: CallbackQuery):
+    uid = cb.from_user.id
+    v = int(cb.data.split(":")[2])
+    data = _load_json(COPY_PATH)
+    d = data.get(str(uid)) or {}
+    d["mode"] = "fix"
+    d["amount"] = v
+    data[str(uid)] = d
+    _save_json(COPY_PATH, data)
+    await cb.answer(sol_str(v / LAMPORTS))
+    await screen_copy(cb.bot, uid, cb.message.chat.id)
 
 
 @dp.callback_query(F.data.startswith("copy:p:"))
@@ -2198,22 +2468,31 @@ async def cb_copy_pct(cb: CallbackQuery, state: FSMContext):
     raw = cb.data.split(":")[2]
     if raw == "custom":
         await cb.answer()
+        _pc = copy_cfg(cb.from_user.id)["mode"] != "fix"
         await state.set_state(S.copy_pct)
+        _h = ("Пришли процент от 1 до 100 — сколько от свободного баланса повторять."
+              if _pc else "Пришли сумму в TON от 0.005 до 5 — сколько тратить на одну копию.")
         await render(cb.bot, cb.message.chat.id, cb.from_user.id,
-                     f"{em('coin', '🪙')} <b>Свой размер копии</b>\n{DIV}\n"
-                     "Пришли процент от 1 до 100 — сколько от свободного баланса повторять.", kb_cancel())
+                     f"{em('coin', '🪙')} <b>{'Свой процент' if _pc else 'Своя сумма копии'}</b>\n{DIV}\n"
+                     f"{_h}", kb_cancel())
         return
     pct = int(raw)
     data = _load_json(COPY_PATH)
-    data[str(cb.from_user.id)] = {**copy_cfg(cb.from_user.id), "pct": pct}
+    d = data.get(str(cb.from_user.id)) or {}
+    d["pct"] = pct
+    data[str(cb.from_user.id)] = d
     _save_json(COPY_PATH, data)
     await cb.answer(f"{pct}%")
     await screen_copy(cb.bot, cb.from_user.id, cb.message.chat.id)
 
 @dp.callback_query(F.data == "copy:off")
 async def cb_copy_off(cb: CallbackQuery):
+    uid = cb.from_user.id
     data = _load_json(COPY_PATH)
-    data[str(cb.from_user.id)] = {**copy_cfg(cb.from_user.id), "target": ""}
+    d = data.get(str(uid)) or {}
+    d["items"] = [{"t": x["t"], "on": 0} for x in copy_items(uid)]
+    d["target"] = ""
+    data[str(uid)] = d
     _save_json(COPY_PATH, data)
     await cb.answer("выключено")
     await screen_copy(cb.bot, cb.from_user.id, cb.message.chat.id)
@@ -3737,7 +4016,7 @@ async def cb_buy_go(cb: CallbackQuery, state: FSMContext):
     def _wait_txt(i: int) -> str:
         return (f"{_fr[i % len(_fr)]} {_head}\n{DIV}\n"
                 "<i>Подписываю и отправляю в сеть</i>\n"
-                "<i>Обычно 5-20 секунд. Не жми Купить повторно</i>")
+                "<i>Обычно 2-5 секунд. Не жми Купить повторно</i>")
 
     _stop = asyncio.Event()
 
@@ -4001,6 +4280,13 @@ async def do_sell(bot: Bot, uid: int, chat_id: int, pct: int, pid: int | None = 
     if not pid:
         await screen_main(bot, uid, chat_id, "начни заново")
         return
+    try:
+        await render(bot, chat_id, uid,
+                     f"{em('sell', '🔴')} <b>продаю {pct}%</b>\n{DIV}\n"
+                     "<i>собираю маршрут, подписываю, отправляю…</i>\n"
+                     "<i>жди</i>")
+    except Exception:
+        pass
 
     def work():
         c = _conn()
@@ -4025,7 +4311,10 @@ async def do_sell(bot: Bot, uid: int, chat_id: int, pct: int, pid: int | None = 
                     c.execute("UPDATE positions SET amount_raw = ?, spent_lamports = ? WHERE id = ?",
                               (max(1, _raw * (100 - pct) // 100), max(1, _sp * (100 - pct) // 100), pid))
                 c.commit()
-                return "ton:" + (r.get("hash") or r["wallet"]), int(r["out_raw"]) / LAMPORTS, 0
+                _h = r.get("hash") or r.get("wallet") or ""
+                if isinstance(_h, dict):
+                    _h = _h.get("addr") or _h.get("address") or ""
+                return "ton:" + str(_h), int(r["out_raw"]) / LAMPORTS, 0
             res = T.sell(c, cfg, pos["wallet_id"], pos["mint"], pct, slip)
             sig, q, aw = res[0], res[1], res[2]
             return sig, int(q.get("outAmount", 0)) / LAMPORTS, aw
@@ -4080,15 +4369,23 @@ async def do_sell(bot: Bot, uid: int, chat_id: int, pct: int, pid: int | None = 
                 spent_total / LAMPORTS, out_total, unit_of(chain_of(uid)), _sym, sig, _name, _img)
         except Exception:
             card = ""
+    _mb = _MBASE.get(pid)
+    _mk = ""
+    if _mb and time.time() - _mb[0] < 120:
+        try:
+            _mk = "по рынку было: <b>%+.2f%%</b>\n" % _mb[1]["pnl"]
+        except Exception:
+            _mk = ""
     if sig == "paper":
         note = (f"{em('check','✅')} <b>Продано {pct}%</b>\n{DIV}\n"
                 f"получено: <b>{sol_str(out)} {unit_of(chain_of(uid))}</b>\n"
-                f"результат: <b>{extra:+.2f}%</b>\n{DIV}\n"
+                f"результат: <b>{extra:+.2f}%</b>\n{_mk}{DIV}\n"
                 "<i>Спасибо, что торгуешь с нами. Ждём тебя в следующей сделке.</i>")
     else:
         note = (f"{em('check','✅')} <b>Продано {pct}%</b>\n{DIV}\n"
                 f"получено: <b>{sol_str(out)} {unit_of(chain_of(uid))}</b>\n"
-                f"итого: <b>{sol_str(out_total)} {unit_of(chain_of(uid))}</b> · <b>{res_pct:+.2f}%</b>\n\n"
+                f"итого: <b>{sol_str(out_total)} {unit_of(chain_of(uid))}</b> · <b>{res_pct:+.2f}%</b>\n"
+                f"{_mk}\n"
                 f"<a href=\"{_tx_url(sig)}\">транзакция</a>\n{DIV}\n"
                 "<i>Спасибо, что торгуешь с нами. Ждём тебя в следующей сделке.</i>")
     STATE_DATA.setdefault(uid, {})["pos_id"] = pid
@@ -4135,8 +4432,19 @@ _POOL: dict = {}
 
 
 _EXC: dict = {}
+_CURVE: dict = {}
 _METAC: dict = {}
 _USDC = {"v": 0.0, "t": 0.0}
+
+
+def _hold(meta: dict) -> int:
+    try:
+        v = int(meta.get("holders") or 0)
+    except Exception:
+        return 0
+    if v < 0 or v > 1_000_000:
+        return 0
+    return v
 
 
 async def pos_metrics(uid: int, pid: int, tf: str = "15"):
@@ -4203,40 +4511,51 @@ async def pos_metrics(uid: int, pid: int, tf: str = "15"):
         except Exception:
             return 0.0
 
-    meta, usd, ex = await asyncio.gather(_meta(), _usd(), _ex())
-    px = float(ex.get("price") or 0)
-    try:
-        _pt0 = float(await asyncio.to_thread(Pos.current_price_ton, pos))
-    except Exception:
-        _pt0 = 0.0
-    try:
-        _tax, _liq_ton = await asyncio.to_thread(Pos.curve_info, mint)
-    except Exception:
-        _tax, _liq_ton = 0, 0.0
-    if px <= 0:
+    async def _taxf():
+        hit = _CURVE.get(mint)
+        if hit and time.time() - hit[0] < 15:
+            return hit[1]
         try:
-            _pt = float(await asyncio.to_thread(Pos.current_price_ton, pos))
+            v = await asyncio.to_thread(Pos.curve_info, mint)
         except Exception:
-            _pt = 0.0
-        if _pt > 0 and usd:
-            px = _pt * usd
+            v = (0, 0.0)
+        _CURVE[mint] = (time.time(), v)
+        return v
+
+    meta, usd, ex = await asyncio.gather(_meta(), _usd(), _ex())
+    _cv = _CURVE.get(mint)
+    _tax, _liq_ton = (_cv[1] if _cv else (0, 0.0))
+    asyncio.create_task(_taxf())
+    px = float(ex.get("price") or 0)
     bal = 0.0
     dec = int(meta.get("decimals") or pos.get("token_decimals") or 9)
     spent = int(pos["spent_lamports"] or 0) / LAMPORTS
     tok = int(pos["amount_raw"] or 0) / (10 ** dec)
+    _pt0 = 0.0
     worth = 0.0
-    try:
-        worth = float(await asyncio.to_thread(Pos.current_value, None, pos))
-    except Exception:
-        worth = 0.0
-    if worth <= 0 and usd and px:
-        worth = (tok * px / usd) * 0.975
+    gross = 0.0
+    if usd and px > 0:
+        gross = tok * px / usd
+        worth = gross * 0.975
+    if not worth:
+        try:
+            _pt0 = float(await asyncio.to_thread(Pos.current_price_ton, pos))
+        except Exception:
+            _pt0 = 0.0
+        try:
+            worth = float(await asyncio.to_thread(Pos.current_value, None, pos))
+        except Exception:
+            worth = 0.0
+        try:
+            gross = float(await asyncio.to_thread(Pos.current_gross, None, pos))
+        except Exception:
+            gross = 0.0
+        if px <= 0 and _pt0 > 0 and usd:
+            px = _pt0 * usd
+        if worth <= 0 and usd and px:
+            worth = (tok * px / usd) * 0.975
     if worth <= 0:
         worth = spent
-    try:
-        gross = float(await asyncio.to_thread(Pos.current_gross, None, pos))
-    except Exception:
-        gross = 0.0
     pnl = ((gross - spent) / spent * 100) if (spent and gross > 0) else 0.0
     data = []
     closes = []
@@ -4293,12 +4612,13 @@ async def pos_metrics(uid: int, pid: int, tf: str = "15"):
            "name": meta.get("name") or "", "img": meta.get("image") or "",
            "dec": dec, "tok": tok, "spent": spent, "px": px, "usd": usd,
            "src": (pos.get("source") or ""),
-           "entry": Pos.usd_entry(pos, usd) or ((spent * usd / tok) if tok else 0.0), "worth": worth, "pnl": pnl,
+           "src_addr": (pos.get("source_addr") or ""),
+           "entry": Pos.usd_entry(pos, usd) or ((spent * usd / tok) if tok else 0.0), "worth": worth, "gross": gross, "pnl": pnl,
            "entry_ton": (spent / tok) if tok else 0.0,
            "tax": _tax, "liq_ton": _liq_ton,
            "out25": worth * 0.25, "out50": worth * 0.5, "out100": worth,
            "px_ton": _pt0 or ((px / usd) if (usd and px) else 0.0),
-           "closes": closes, "dur": dur, "tz": tz_of(uid), "holders": int(meta.get("holders") or 0),
+           "closes": closes, "dur": dur, "tz": tz_of(uid), "holders": _hold(meta),
            "ex": ex, "bal": bal, "lo24": lo24, "hi24": hi24, "ohlc": ohlc}
     _METRICS[key] = (time.time(), out)
     return out
@@ -4340,9 +4660,11 @@ def pos_caption(m) -> str:
     rng_pct = 0.0
     if m["hi24"] > m["lo24"]:
         rng_pct = max(0.0, min(100.0, (m["px"] - m["lo24"]) / (m["hi24"] - m["lo24"]) * 100))
-    _d = Pos.ton_delta(m["spent"], m["worth"])
+    _d = Pos.ton_delta(m["spent"], m.get("gross") or m["worth"])
     cap = (f"{em('diamond','💎')} <b>{'+' if _d >= 0 else '−'}"
            f"{sol_str(abs(_d))} TON</b>\n")
+    if m.get("src") == "копия" and m.get("src_addr"):
+        cap += "копия <code>%s</code>\n" % short(m["src_addr"], 6)
     rows = []
     if m["ex"].get("mcap"):
         rows.append(("MC", "$" + _kfmt(m["ex"]["mcap"])))
@@ -4417,7 +4739,7 @@ async def ton_pos_card(uid: int, pid: int, sig: str = "", fresh: bool = False):
                                             m["sym"], sig, m["name"], m["img"],
                                             m["entry_ton"], m["px_ton"],
                                             m["ohlc"], m["dur"], "", info,
-                                            worth=m["worth"], tz=m["tz"], w=1000, h=1180)
+                                            worth=m.get("gross") or m["worth"], tz=m["tz"], w=1000, h=1180)
         except Exception:
             path = ""
     if path:
@@ -4431,8 +4753,8 @@ async def ton_pos_card(uid: int, pid: int, sig: str = "", fresh: bool = False):
         [Btn("25%", f"sp:25:{pid}", "coin", "primary"), Btn("50%", f"sp:50:{pid}", "coin", "primary"),
          Btn("100%", f"sp:100:{pid}", "coin", "danger")],
         [Btn("График", f"ch:{pid}", "hist", "primary"),
-         Btn("Лимиты", "m:lim", "set", "primary")],
-        [Btn("Обновить", f"pr:{pid}", "set", "primary")],
+         Btn("Лимиты", "m:lim", "shield", "primary")],
+        [Btn("Обновить", f"pr:{pid}", "bolt", "primary")],
         [Btn("Меню", "m:main", "home", "primary")]])
     asyncio.create_task(_warm(pid))
     return path, cap, kb
@@ -4476,8 +4798,8 @@ async def cb_sell_menu(cb: CallbackQuery, state: FSMContext):
                  f" · 100% ≈ {m['worth']:.4f} TON\n{DIV}\n"
                  "<i>сколько продаём?</i>",
                  InlineKeyboardMarkup(inline_keyboard=[
-                     [Btn("25%", "sp:25", "sell", "primary"), Btn("50%", "sp:50", "sell", "primary"),
-                      Btn("100%", "sp:100", "sell", "danger")],
+                     [Btn("25%", "sp:25", "coin", "primary"), Btn("50%", "sp:50", "coin", "primary"),
+                      Btn("100%", "sp:100", "coin", "danger")],
                      [Btn("Своя доля", "sp:x", "set", "primary")],
                      [Btn("Назад", f"pr:{pid}", "home", "primary")]]))
 
@@ -4557,7 +4879,7 @@ async def _on_err(event):
 
 
 def chart_caption(m) -> str:
-    _d = Pos.ton_delta(m["spent"], m["worth"])
+    _d = Pos.ton_delta(m["spent"], m.get("gross") or m["worth"])
     _tag = ("🎯 снайп" if m.get("src") == "снайп"
             else "📡 копия" if m.get("src") else "")
     head = f"<b>{m['sym']}/TON</b>" + (f" · {_tag}" if _tag else "")
@@ -4689,12 +5011,14 @@ async def cb_pos_chart(cb: CallbackQuery):
         _CHART_AT[ck] = time.time()
     else:
         path = _CHART.get(ck) or ""
-    rows = [[Btn(lbl, "cr:%d:%s" % (pid, code), "hist", "danger" if code == tf else "primary")
+    _ic = {"5": "hist", "15": "hist", "60": "hist", "240": "hist"}
+    rows = [[Btn(lbl, "cr:%d:%s" % (pid, code), _ic.get(code, "hist"),
+                 "danger" if code == tf else "primary")
              for lbl, code in (("5м", "5"), ("15м", "15"), ("1ч", "60"), ("6ч", "240"))]]
     rows.append([Btn("Продать", "sl:%d" % pid, "sell", "danger"),
                  Btn("Докупить", "ad:%d" % pid, "buy", "success")])
-    rows.append([Btn("Обновить", "cr:%d:%s" % (pid, tf), "set", "primary"),
-                 Btn("Назад", "pr:%d" % pid, "home", "primary")])
+    rows.append([Btn("Обновить", "cr:%d:%s" % (pid, tf), "star", "primary"),
+                 Btn("К позиции", "pr:%d" % pid, "back", "primary")])
     kb = InlineKeyboardMarkup(inline_keyboard=rows)
     cap = chart_caption(m)
     if path:
@@ -5733,6 +6057,7 @@ async def _watch_loop(bot: Bot):
 
 
 async def _ton_incoming(bot: Bot, tg: int, wid: int, addr: str, mint: str, delta: int):
+    _lg = await asyncio.to_thread(lang_of, tg)
     try:
         meta = await asyncio.to_thread(TT.token_meta, mint)
     except Exception:
@@ -5747,7 +6072,7 @@ async def _ton_incoming(bot: Bot, tg: int, wid: int, addr: str, mint: str, delta
         c = _conn()
         try:
             r = c.execute("SELECT id, mint, amount_raw, entry_price, spent_lamports,"
-                          " source FROM positions"
+                          " source, source_addr FROM positions"
                           " WHERE wallet_id = ? AND mint = ? AND status = 'open'"
                           " ORDER BY id DESC LIMIT 1", (wid, mint)).fetchone()
             return dict(r) if r else None
@@ -5801,6 +6126,9 @@ async def _ton_incoming(bot: Bot, tg: int, wid: int, addr: str, mint: str, delta
     cap = (f"{_head}\n{DIV}\n"
            f"<b>+{tok:,.4f} {sym}</b> · {w_txt}\n"
            f"<i>{_lead}</i>\n")
+    _sa = ((pos.get("source_addr") if pos else "") or "")
+    if _src == "копия" and _sa:
+        cap += f"источник <code>{short(_sa, 6)}</code>\n"
     if pid:
         p_txt = f"{pnl:+.2f}%" if pnl is not None else "—"
         cap += f"позиция #{pid} · PnL <b>{p_txt}</b>\n"
@@ -5813,9 +6141,11 @@ async def _ton_incoming(bot: Bot, tg: int, wid: int, addr: str, mint: str, delta
         bits.append("1ч %+.1f%%" % float(ex["ch1h"]))
     if bits:
         cap += "📊 " + " · ".join(bits) + "\n"
-    if int(meta.get("holders") or 0):
-        cap += f"👥 {int(meta['holders'])} холдеров\n"
+    _hd = _hold(meta)
+    if _hd:
+        cap += f"👥 {_hd} холдеров\n"
     cap += f"<code>{short(mint, 6)}</code>"
+    cap = i18n.localize(_lg, cap)
     path = ""
     try:
         _cl = []
@@ -5832,10 +6162,11 @@ async def _ton_incoming(bot: Bot, tg: int, wid: int, addr: str, mint: str, delta
         path = ""
     if pid:
         kb = InlineKeyboardMarkup(inline_keyboard=[[
-            Btn("Продать", f"sl:{pid}", "sell", "danger"),
-            Btn("График", f"ch:{pid}", "hist", "primary")]])
+            Btn("Продать", f"sl:{pid}", "sell", "danger", lang=_lg),
+            Btn("График", f"ch:{pid}", "hist", "primary", lang=_lg)]])
     else:
-        kb = InlineKeyboardMarkup(inline_keyboard=[[Btn("Меню", "m:main", "home", "primary")]])
+        kb = InlineKeyboardMarkup(inline_keyboard=[[
+            Btn("Меню", "m:main", "home", "primary", lang=_lg)]])
     try:
         if path:
             await bot.send_photo(tg, FSInputFile(path), caption=cap, reply_markup=kb)
@@ -6049,6 +6380,7 @@ async def main():
     await startup_check(bot)
     asyncio.create_task(monitor(bot))
     asyncio.create_task(engines.snipe_loop(bot, cfg, SLIP))
+    asyncio.create_task(engines.dep_loop(bot, cfg, SLIP))
     asyncio.create_task(engines.copy_loop(bot, cfg, SLIP))
     asyncio.create_task(exits_loop.manage_loop(bot, cfg))
     asyncio.create_task(alerts_loop(bot))

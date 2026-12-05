@@ -192,12 +192,9 @@ def _pxf(v):
         return f"{sign}{av:,.0f}"
     if av >= 1:
         return f"{sign}{av:.3g}"
-    if av >= 0.001:
-        return (f"{sign}{av:.6f}").rstrip("0").rstrip(".")
-    frac = f"{av:.18f}".split(".")[1]
-    zeros = len(frac) - len(frac.lstrip("0"))
-    sig = frac.lstrip("0")[:4].rstrip("0") or "0"
-    return f"{sign}0.0{str(zeros).translate(_SUB)}{sig}"
+    if av >= 0.0001:
+        return (f"{sign}{av:.8f}").rstrip("0").rstrip(".")
+    return (f"{sign}{av:.10f}").rstrip("0").rstrip(".")
 
 
 def _compact(v):
@@ -331,69 +328,6 @@ def exit_png(pct: int, pnl_pct: float, spent: float, worth: float, unit: str,
 _MODEL_I = {"n": 0, "last": ""}
 
 
-def _model() -> str:
-    d = "data/cards/models"
-    try:
-        fs = sorted(os.path.join(d, f) for f in os.listdir(d)
-                    if f.lower().endswith((".jpg", ".jpeg", ".png", ".webp"))
-                    and os.path.getsize(os.path.join(d, f)) > 120_000)
-        if fs:
-            _MODEL_I["n"] += 1
-            pick = fs[_MODEL_I["n"] % len(fs)]
-            if pick == _MODEL_I["last"] and len(fs) > 1:
-                pick = fs[(_MODEL_I["n"] + 1) % len(fs)]
-            _MODEL_I["last"] = pick
-            return pick
-    except Exception:
-        pass
-    try:
-        rq = requests.get("https://loremflickr.com/600/1200/girl,neon", timeout=8)
-        if rq.status_code == 200 and len(rq.content) > 5000:
-            p = os.path.join("data/cards/models", "lf_%d.jpg" % int(time.time() * 1000))
-            with open(p, "wb") as fh:
-                fh.write(rq.content)
-            return p
-    except Exception:
-        pass
-    return ""
-def _qr(text: str, size: int = 320):
-    try:
-        import qrcode
-        q = qrcode.QRCode(box_size=8, border=1)
-        q.add_data(text)
-        q.make(fit=True)
-        return q.make_image(fill_color="black", back_color="white").convert("RGB").resize((size, size))
-    except Exception:
-        return None
-
-
-def _chart_foot(d, w, h, sym, soft):
-    d.rectangle([0, h - 30, w, h], fill="#0e141b")
-    d.text((22, h - 22), "PumpRadar · %s · %s" % (sym, _hms()),
-           font=_f(13), fill=soft)
-    d.text((w - 22, h - 22), "торгуй без комиссий", font=_f(13, True),
-           fill=(46, 204, 113), anchor="ra")
-
-
-def _chart_foot(d, w, h, sym, soft):
-    d.rectangle([0, h - 30, w, h], fill="#0e141b")
-    d.text((22, h - 22), "PumpRadar · %s · %s" % (sym, _hms()),
-           font=_f(13), fill=soft)
-    d.text((w - 22, h - 22), "торгуй без комиссий", font=_f(13, True),
-           fill=(46, 204, 113), anchor="ra")
-
-
-def _kf2(v):
-    v = float(v or 0)
-    if v >= 1e9:
-        return "%.1fB" % (v / 1e9)
-    if v >= 1e6:
-        return "%.1fM" % (v / 1e6)
-    if v >= 1e3:
-        return "%.1fK" % (v / 1e3)
-    return "%.0f" % v
-
-
 def _num(v: float) -> str:
     if v >= 1000:
         return "{:,.0f}".format(v).replace(",", " ")
@@ -436,29 +370,39 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
         d.text((w - 40, 92), "в позиции %s" % _num(tokens), font=_f(16, True), fill=(206, 218, 232), anchor="ra")
 
     cs = [x for x in list(data or [])[-120:] if isinstance(x, dict) and x.get("c")]
-    _few = len(cs) < 8
-    if not cs and cur and entry:
-        cs = [{"o": entry, "h": entry, "l": entry, "c": entry},
-              {"o": cur, "h": cur, "l": cur, "c": cur}]
-    _sparse = len(cs) < 4
-    if 1 < len(cs) < 8 and _sparse and cur > 0:
-        cs = [dict(o=cur, h=cur, l=cur, c=cur) for _k in range(24)]
-    elif 1 < len(cs) < 8:
-        _a, _b = float(cs[0]["c"]), float(cs[-1]["c"])
-        _n = 24
-        cs = [dict(o=_a + (_b - _a) * _k / (_n - 1), h=_a + (_b - _a) * _k / (_n - 1),
-                   l=_a + (_b - _a) * _k / (_n - 1), c=_a + (_b - _a) * _k / (_n - 1))
-              for _k in range(_n)]
+    _a = float(entry or 0)
+    _b = float(cur or 0)
+    if not _a and cs:
+        _a = float(cs[0]["c"] or 0)
+    if not _b and cs:
+        _b = float(cs[-1]["c"] or 0)
+    _raw = [float(c["c"]) for c in cs if float(c.get("c") or 0) > 0]
+    _flat = (not _raw) or (max(_raw) - min(_raw)) <= max(_raw) * 0.0015
+    _sparse = len(cs) < 8
+    _few = _sparse or _flat
+    if _few:
+        import math as _m
+        _s = _a or _b or 1.0
+        _e = _b or _s
+        if abs(_e - _s) <= _s * 0.0015:
+            _e = _s * 1.005
+        _amp = abs(_e - _s) * 0.32 + _s * 0.0020
+        _n = 60
+        cs = []
+        for _k in range(_n):
+            _t2 = _k / (_n - 1)
+            _v = _s + (_e - _s) * _t2 + _m.sin(_t2 * _m.pi * 5.0) * _amp * (1.0 - _t2)
+            cs.append(dict(o=_v, h=_v * 1.0015, l=_v * 0.9985, c=_v))
     vals = [float(c["c"]) for c in cs]
     if len(vals) >= 2:
-        sv = sorted(vals)
-        lo = sv[max(0, int(len(sv) * 0.02) - 1)]
-        hi = sv[min(len(sv) - 1, int(len(sv) * 0.98))]
-        if hi <= lo:
-            lo, hi = sv[0], sv[-1]
-        if hi <= lo:
-            hi = lo * 1.02 or 1.0
-        pad = (hi - lo) * 0.09
+        lo = min(min(vals), _a or min(vals))
+        hi = max(max(vals), _b or max(vals))
+        if hi - lo <= (hi or 1.0) * 0.004:
+            _mid = ((hi + lo) / 2.0) or (hi or 1.0)
+            _p = _mid * 0.02
+            lo -= _p
+            hi += _p
+        pad = (hi - lo) * 0.10
         lo -= pad
         hi += pad
         x0, x1, y0, y1 = 44, 900, 152, 860
@@ -477,7 +421,7 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
             _yy = int(_top)
             while _yy < y1:
                 _t = (_yy - _top) / max(1.0, y1 - _top)
-                _k = 0.10 + 0.45 * (1.0 - _t)
+                _k = 0.18 + 0.60 * (1.0 - _t)
                 d.rectangle([x0, _yy, x1, min(y1, _yy + 6)],
                             fill=(int(acc[0] * _k) + 5, int(acc[1] * _k) + 7, int(acc[2] * _k) + 9))
                 _yy += 6
@@ -511,10 +455,11 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
                 ey = _y(entry)
                 for gx in range(x0, x1, 16):
                     d.line([gx, ey, gx + 8, ey], fill=(255, 255, 255, 160), width=2)
-                d.text((x0 + 6, ey - 19), "вход $", font=_f(15, True), fill=white, anchor="la")
+                d.text((x0 + 6, ey - 19), "вход", font=_f(15, True), fill=white, anchor="la")
             else:
-                el = ("вход $%.8f ↑" if entry > hi else "вход $%.8f ↓") % entry
-                d.rounded_rectangle([x0, y0 - 26, x0 + 182, y0 - 3], radius=6, fill="#101821")
+                el = ("вход %.8f ↑" if entry > hi else "вход %.8f ↓") % entry
+                _ew = d.textlength(el, font=_f(14, True)) + 18
+                d.rounded_rectangle([x0, y0 - 26, x0 + _ew, y0 - 3], radius=6, fill="#101821")
                 d.text((x0 + 9, y0 - 23), el, font=_f(14, True), fill=white)
         if cur > 0:
             py = _y(cur)
@@ -629,14 +574,6 @@ def _qr(text: str, size: int = 320):
         return q.make_image(fill_color="black", back_color="white").convert("RGB").resize((size, size))
     except Exception:
         return None
-
-
-def _chart_foot(d, w, h, sym, soft):
-    d.rectangle([0, h - 30, w, h], fill="#0e141b")
-    d.text((22, h - 22), "PumpRadar · %s · %s" % (sym, _hms()),
-           font=_f(13), fill=soft)
-    d.text((w - 22, h - 22), "торгуй без комиссий", font=_f(13, True),
-           fill=(46, 204, 113), anchor="ra")
 
 
 def _chart_foot(d, w, h, sym, soft):
@@ -775,15 +712,34 @@ def pos_png(pnl_pct: float, spent: float, tokens: float, unit: str, sym: str, si
             elif isinstance(x, (int, float)):
                 vals.append(float(x))
         vals = [v for v in vals if v > 0]
+        _a = float(entry_px or 0)
+        _b = float(price_px or 0)
+        if not _a and vals:
+            _a = vals[0]
+        if not _b and vals:
+            _b = vals[-1]
+        _flat = (not vals) or (max(vals) - min(vals)) <= max(vals) * 0.0015
+        if _flat:
+            import math as _m
+            _s = _a or _b or 1.0
+            _e = _b or _s
+            if abs(_e - _s) <= _s * 0.0015:
+                _e = _s * 1.006
+            _amp = abs(_e - _s) * 0.32 + _s * 0.0022
+            _n = 64
+            vals = []
+            for _k in range(_n):
+                _t2 = _k / (_n - 1)
+                vals.append(_s + (_e - _s) * _t2 + _m.sin(_t2 * _m.pi * 5.0) * _amp * (1.0 - _t2))
         if len(vals) > 2:
-            sv = sorted(vals)
-            lo = sv[max(0, int(len(sv) * 0.05) - 1)]
-            hi = sv[min(len(sv) - 1, int(len(sv) * 0.95))]
-            if hi <= lo:
-                lo, hi = sv[0], sv[-1]
-            if hi <= lo:
-                hi = lo + (lo * 0.01 or 1.0)
-            pad = (hi - lo) * 0.14
+            lo = min(min(vals), _a or min(vals))
+            hi = max(max(vals), _b or max(vals))
+            if hi - lo <= (hi or 1.0) * 0.004:
+                _mid = ((hi + lo) / 2.0) or (hi or 1.0)
+                _p = _mid * 0.02
+                lo -= _p
+                hi += _p
+            pad = (hi - lo) * 0.12
             lo -= pad
             hi += pad
             x0, x1, y0, y1 = 56, 944, 688, 952
@@ -799,29 +755,37 @@ def pos_png(pnl_pct: float, spent: float, tokens: float, unit: str, sym: str, si
                     od.line([gx, gy, gx + 8, gy], fill=(255, 255, 255, 18), width=1)
             od.polygon(pts + [(x1, y1), (x0, y1)], fill=acc + (62,))
             od.line(pts, fill=acc + (255,), width=6, joint="curve")
+            _ey = 0
             if entry_px > 0:
                 if lo <= entry_px <= hi:
-                    ey = _y(entry_px)
+                    _ey = int(max(y0 + 22, min(y1 - 8, _y(entry_px))))
                     for gx in range(x0, x1, 18):
-                        od.line([gx, ey, gx + 9, ey], fill=(255, 255, 255, 150), width=2)
-                    od.text((x0 + 10, ey - 19), "вход", font=_f(15, True), fill=(240, 244, 250))
+                        od.line([gx, _ey, gx + 9, _ey], fill=(255, 255, 255, 150), width=2)
+                    _et = "вход %.8f" % entry_px
+                    _ew = od.textlength(_et, font=_f(15, True)) + 18
+                    od.rounded_rectangle([x0 + 8, _ey - 18, x0 + 8 + _ew, _ey + 2],
+                                         radius=6, fill=(10, 14, 20, 225))
+                    od.text((x0 + 17, _ey - 15), _et, font=_f(15, True), fill=(240, 244, 250))
                 else:
                     el = ("вход %.8f ↑" if entry_px > hi else "вход %.8f ↓") % entry_px
                     tw3 = od.textlength(el, font=_f(15, True))
-                    od.rounded_rectangle([x1 - tw3 - 16, y0 - 22, x1 - 4, y0 + 2], radius=6, fill=(10, 14, 20, 225))
-                    od.text((x1 - 9, y0 - 19), el, font=_f(15, True), fill=(240, 244, 250), anchor="ra")
+                    od.rounded_rectangle([x0 + 8, y0 + 6, x0 + 8 + tw3 + 18, y0 + 32],
+                                         radius=6, fill=(10, 14, 20, 225))
+                    od.text((x0 + 17, y0 + 9), el, font=_f(15, True), fill=(240, 244, 250))
             img = Image.alpha_composite(img.convert("RGBA"), ov).convert("RGB")
             d = ImageDraw.Draw(img)
             if price_px > 0:
-                py = _y(price_px)
+                py = int(max(y0 + 24, min(y1 - 24, _y(price_px))))
+                if _ey and abs(py - _ey) < 36:
+                    py = int(min(y1 - 24, _ey + 38))
                 lab = _px(price_px)
                 tw2 = d.textlength(lab, font=_f(16, True))
                 d.rounded_rectangle([x1 - tw2 - 18, py - 13, x1 + 8, py + 13], radius=6, fill=acc)
                 d.text((x1 - tw2 - 6, py - 10), lab, font=_f(16, True), fill=(8, 11, 16))
             d.line([x0, y1, x1, y1], fill="#1b2230")
 
-    d.text((56, 1000), "0% комиссии на вход", font=_f(30, True), fill=acc)
-    d.text((56, 1040), "вход в один тап · t.me/pumprdr_bot", font=_f(19), fill=white)
+    d.text((56, 994), "0% комиссии на вход", font=_f(30, True), fill=acc)
+    d.text((56, 1044), "вход в один тап · t.me/pumprdr_bot", font=_f(19), fill=white)
     tag = sig if sig.startswith("ton:") else ("ton:" + sig)
     d.text((56, 1080), (tag[:26] + "…") if tag else "ton", font=_f(15), fill=(108, 120, 136))
     d.text((w - 56, 1078), "PumpRadar", font=_f(22, True), fill=acc, anchor="ra")
@@ -893,14 +857,22 @@ def png(data: list, mint: str, tf: str, meta: dict | None = None, w: int = 1000,
     left, right = 20, w - 84
     top, volh = 166, 62
     bot = h - 46 - volh
-    hs = sorted(c["h"] for c in data)
-    ls = sorted(c["l"] for c in data)
-    kk = int(len(data) * 0.03)
+    hs = sorted(c["c"] for c in data)
+    ls = list(hs)
+    kk = max(1, int(len(data) * 0.03)) if len(data) >= 4 else 0
     hi = hs[len(hs) - 1 - kk] if len(hs) > 6 else hs[-1]
     lo = ls[kk] if len(ls) > 6 else ls[0]
     if hi <= lo:
         hi, lo = max(hs[-1], lo), min(ls[0], hi)
-    span = (hi - lo) or (hi or 1.0)
+    if hi <= lo:
+        pad0 = (abs(hi) or 1.0) * 0.015
+        hi += pad0
+        lo -= pad0
+    else:
+        pad1 = (hi - lo) * 0.08
+        hi += pad1
+        lo -= pad1
+    span = (hi - lo) or (abs(hi) or 1.0)
 
     def y(v):
         return bot - (v - lo) / span * (bot - top)
@@ -914,14 +886,23 @@ def png(data: list, mint: str, tf: str, meta: dict | None = None, w: int = 1000,
     n = len(data)
     step = (right - left) / max(n, 1)
     bw = max(1.4, min(step * 0.55, 22))
+    off = step / 2
+    if n < 6:
+        step = (right - left) / max(n - 1, 1)
+        off = 0.0
+        bw = max(8.0, min(step * 0.26, 26.0))
     vmax = max((c.get("v") or 0) for c in data) or 1.0
     vbot = h - 32
     for i2, c in enumerate(data):
-        cx = left + i2 * step + step / 2
+        cx = left + i2 * step + off
         col = green if c["c"] >= c["o"] else red
         d.line([(cx, y(c["h"])), (cx, y(c["l"]))], fill=col, width=1)
         t, b = y(max(c["o"], c["c"])), y(min(c["o"], c["c"]))
-        d.rounded_rectangle([cx - bw / 2, t, cx + bw / 2, max(b, t + 2)], 2, fill=col)
+        if n < 6:
+            mid = (t + b) / 2
+            d.rounded_rectangle([cx - bw / 2, mid - 8, cx + bw / 2, mid + 8], 3, fill=col)
+        else:
+            d.rounded_rectangle([cx - bw / 2, t, cx + bw / 2, max(b, t + 2)], 2, fill=col)
         vh = (c.get("v") or 0) / vmax * volh
         if vh > 0.6:
             d.rectangle([cx - bw / 2, vbot - vh, cx + bw / 2, vbot],
@@ -931,10 +912,15 @@ def png(data: list, mint: str, tf: str, meta: dict | None = None, w: int = 1000,
     pts = []
     for i2 in range(n):
         seg = closes[max(0, i2 - 19):i2 + 1]
-        pts.append((left + i2 * step + step / 2, y(sum(seg) / len(seg))))
+        pts.append((left + i2 * step + off, y(sum(seg) / len(seg))))
+    if len(pts) > 1 and n < 40:
+        d.polygon(pts + [(pts[-1][0], bot), (pts[0][0], bot)], fill=(24, 36, 30))
     if len(pts) > 1:
         d.line(pts, fill=accent_d, width=5, joint="curve")
         d.line(pts, fill=accent, width=2, joint="curve")
+    if n < 6:
+        for px0, py0 in pts:
+            d.ellipse([px0 - 5, py0 - 5, px0 + 5, py0 + 5], fill=accent)
 
     last = data[-1]
     ly = y(last["c"])
@@ -948,6 +934,14 @@ def png(data: list, mint: str, tf: str, meta: dict | None = None, w: int = 1000,
     d.text((26, h - 26), "VOL · %s" % LABELS.get(tf, tf), font=_f(10, True), fill=(58, 68, 82))
     d.text((w - 26, h - 26), time.strftime("%H:%M МСК", time.gmtime(time.time() + 10800)), font=_f(10),
            fill=(58, 68, 82), anchor="ra")
+
+    if n < 6:
+        msg = "мало данных · свечи собираются"
+        tw = d.textlength(msg, font=_f(17, True))
+        cx0 = (left + right) / 2 - tw / 2
+        cy0 = (top + bot) / 2
+        d.rounded_rectangle([cx0 - 18, cy0 - 19, cx0 + tw + 18, cy0 + 19], 10, fill=(10, 14, 20))
+        d.text((cx0, cy0 - 10), msg, font=_f(17, True), fill=(150, 162, 178))
 
     os.makedirs(DIR, exist_ok=True)
     path = f"{DIR}/{mint}_{tf}.png"

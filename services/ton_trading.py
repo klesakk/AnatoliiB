@@ -138,6 +138,63 @@ class _MsgWrap:
         return self._c
 
 
+
+import threading as _thr
+import time as _tm
+_SLK = {}
+_SLG = _thr.Lock()
+
+
+def _lk(me):
+    with _SLG:
+        l = _SLK.get(me)
+        if l is None:
+            l = _SLK[me] = _thr.Lock()
+        return l
+
+
+
+
+_INIT_C: dict = {}
+
+
+def _is_uninit(me: str) -> bool:
+    hit = _INIT_C.get(me)
+    if hit and time.time() - hit[0] < 90:
+        return hit[1]
+    try:
+        _acc = ton._get("/v2/accounts/%s" % ton.raw(me), ttl=3) or {}
+    except Exception:
+        _acc = {}
+    _st = _acc.get("status")
+    if _st:
+        uninit = _st in ("uninit", "nonexist", "non-existing")
+    else:
+        try:
+            uninit = ton.seqno(me, fresh=True) == 0
+        except Exception:
+            uninit = False
+    _INIT_C[me] = (time.time(), uninit)
+    return uninit
+
+def _applied(me: str, sq: int, uninit: bool) -> bool:
+    ok = 0
+    for _ in range(2):
+        _tm.sleep(0.7)
+        try:
+            cur = ton.seqno(me, fresh=True)
+        except Exception:
+            continue
+        ok += 1
+        if cur > sq or (uninit and cur > 0):
+            return True
+    return ok == 0
+
+def _transient(e) -> bool:
+    m = str(e).lower()
+    return ("-701" in m or "cannot apply external" in m or "duplicate" in m
+            or "seqno" in m or "timeout" in m or "429" in m or "rate" in m)
+
 def _send_v5(phrase, to_addr, value, payload, tk=False, reserve=TON_RESERVE, have=None):
     from pytoniq import Address as PAddress
     from pytoniq_core import begin_cell, Cell as PCell, WalletMessage
@@ -152,9 +209,7 @@ def _send_v5(phrase, to_addr, value, payload, tk=False, reserve=TON_RESERVE, hav
         have = int(ton.balance(me) * NANO)
     if have < int(value) + reserve - 1_500_000:
         raise SwapError(f"мало TON: {have / NANO:.4f}")
-    _acc = ton._get("/v2/accounts/%s" % ton.raw(me), ttl=3) or {}
-    uninit = _acc.get("status") in ("uninit", "nonexist", None)
-    sq = 0 if uninit else ton.seqno(me)
+    uninit = _is_uninit(me)
     if tk:
         _, sec = wallet.ton_tk_keypair(phrase)
         _pub = b""
@@ -168,23 +223,46 @@ def _send_v5(phrase, to_addr, value, payload, tk=False, reserve=TON_RESERVE, hav
              .store_uint(0, 1).store_coins(0).store_coins(0).store_uint(0, 64).store_uint(0, 32)
              .store_uint(0, 1).store_uint(1, 1)
              .store_ref(body).end_cell())
-    ext = _V5Shim._W.raw_create_transfer_msg(_V5Shim(), sec, sq, wid,
-                                             [WalletMessage(send_mode=3, message=_MsgWrap(inner))])
-    ob = (begin_cell().store_uint(2, 2).store_uint(0, 2)
-          .store_address(PAddress(me)).store_coins(0))
-    if uninit:
-        if tk:
-            _c, _d, _si = wallet.ton_tk_cells(phrase)
-        else:
-            _d = WalletV5R1.create_data_cell(public_key=_pub, wc=0, wallet_id=wid)
-            _si = (begin_cell().store_uint(0, 2).store_uint(1, 1).store_ref(WALLET_V5_R1_CODE)
-                   .store_uint(1, 1).store_ref(_d).store_uint(0, 1).end_cell())
-        ob.store_uint(1, 1).store_uint(1, 1).store_ref(_si)
-    else:
-        ob.store_uint(0, 1)
-    ob.store_uint(1, 1)
-    outer = ob.store_ref(ext).end_cell()
-    return {"wallet": me, "seqno": sq, "hash": ton.send_boc(outer.to_boc(False))}
+    lk = _lk(me)
+    err = None
+    sq = -1
+    with lk:
+        for _t in range(3):
+            try:
+                if uninit:
+                    sq = 0
+                else:
+                    try:
+                        sq = ton.seqno(me, fresh=True)
+                    except Exception:
+                        sq = ton.seqno(me, fresh=False)
+                ext = _V5Shim._W.raw_create_transfer_msg(_V5Shim(), sec, sq, wid,
+                                                         [WalletMessage(send_mode=3, message=_MsgWrap(inner))])
+                ob = (begin_cell().store_uint(2, 2).store_uint(0, 2)
+                      .store_address(PAddress(me)).store_coins(0))
+                if uninit:
+                    if tk:
+                        _c, _d, _si = wallet.ton_tk_cells(phrase)
+                    else:
+                        _d = WalletV5R1.create_data_cell(public_key=_pub, wc=0, wallet_id=wid)
+                        _si = (begin_cell().store_uint(0, 2).store_uint(1, 1).store_ref(WALLET_V5_R1_CODE)
+                               .store_uint(1, 1).store_ref(_d).store_uint(0, 1).end_cell())
+                    ob.store_uint(1, 1).store_uint(1, 1).store_ref(_si)
+                else:
+                    ob.store_uint(0, 1)
+                ob.store_uint(1, 1)
+                outer = ob.store_ref(ext).end_cell()
+                return {"wallet": me, "seqno": sq,
+                        "hash": ton.send_boc(outer.to_boc(False))}
+            except Exception as e:
+                err = e
+                if not _transient(e):
+                    raise
+                uninit = False
+                _tm.sleep(1.5)
+        if sq < 0 or _applied(me, max(sq, 0), False):
+            return {"wallet": me, "seqno": max(sq, 0), "hash": ""}
+        raise err
 
 
 def _pick(phrase, index, version, addr_hint="", have_hint=0):
@@ -225,11 +303,28 @@ def _send(phrase, index, to_addr, value, payload, version="v4r2", reserve=TON_RE
     if version in ("v5tk", "v5"):
         return _send_v5(phrase, to_addr, value, payload, tk=(version == "v5tk"), reserve=reserve, have=have)
     w = wallet.ton_wallet(phrase, index)
-    sq = ton.seqno(me)
     cell = TsCell.one_from_boc(payload.to_boc(False)) if payload is not None else None
-    msg = w.create_transfer_message(to_addr=to_addr, amount=int(value), seqno=sq, payload=cell)
-    h = ton.send_boc(msg["message"].to_boc(False))
-    return {"wallet": me, "seqno": sq, "hash": h}
+    lk = _lk(me)
+    err = None
+    sq = -1
+    with lk:
+        for _t in range(3):
+            try:
+                try:
+                    sq = ton.seqno(me, fresh=True)
+                except Exception:
+                    sq = ton.seqno(me, fresh=False)
+                msg = w.create_transfer_message(to_addr=to_addr, amount=int(value), seqno=sq, payload=cell)
+                return {"wallet": me, "seqno": sq,
+                        "hash": ton.send_boc(msg["message"].to_boc(False))}
+            except Exception as e:
+                err = e
+                if not _transient(e):
+                    raise
+                _tm.sleep(1.5)
+        if sq < 0 or _applied(me, max(sq, 0), False):
+            return {"wallet": me, "seqno": max(sq, 0), "hash": ""}
+        raise err
 
 
 def _gas(gp, fwd_default, floor=80_000_000):
@@ -302,42 +397,36 @@ def quote_buy(mint, nano, slip_bps=SLIP_BPS):
             "value": int(nano) + 220_000_000}
 
 
-def _bal_retry(addr, mint, tries=5):
+def _bal_retry(addr, mint, tries=3):
     for i in range(tries):
         try:
             return token_balance(addr, mint)
         except Exception:
             if i == tries - 1:
                 raise
-            time.sleep(1.5)
+            time.sleep(0.7)
 
 
-def buy(conn, cfg, wallet_id, mint, nano, slip_bps=SLIP_BPS):
+def buy(conn, cfg, wallet_id, mint, nano, slip_bps=SLIP_BPS, quick=False, have_hint=0):
     row, phrase = _phrase(conn, cfg, wallet_id)
     if (row["chain"] or "sol") != "ton":
         raise SwapError("кошелёк не TON")
     q = quote_buy(mint, nano, slip_bps)
     need = int(q["value"])
-    have = int(ton.balance(row["address"]) * NANO)
+    have = int(have_hint) or int(ton.balance(row["address"]) * NANO)
     if have < need + 1_000_000:
         v = have - 1_000_000
         if v < int(nano) + 200_000_000:
             raise SwapError("мало TON: %.4f, нужно %.4f" % (have / NANO, (need + 1_000_000) / NANO))
         q["value"] = v
-    try:
-        _jw = jetton_wallet(row["address"], mint)
-        _st = (ton._get("/v2/accounts/%s" % ton.raw(_jw), ttl=5) or {}).get("status")
-    except Exception:
-        _st = "nonexist"
-    if _st in ("nonexist", "uninit", None):
-        q["gas"] = max(int(q["gas"]), 70_000_000)
+    q["gas"] = max(int(q["gas"]), 70_000_000)
     base = _bal_retry(row["address"], mint)
     if int(q.get("ver") or 2) == 1:
         pm = q.get("pton_master") or ""
         my_pton = jetton_wallet(row["address"], pm)
         _send(phrase, row["derivation_index"], my_pton, int(nano) + 60_000_000,
               _ton_transfer_body(row["address"], nano, None), row["version"] or "",
-              reserve=1_000_000)
+              reserve=1_000_000, me=my_pton)
         got = 0
         for _ in range(10):
             time.sleep(2)
@@ -358,25 +447,62 @@ def buy(conn, cfg, wallet_id, mint, nano, slip_bps=SLIP_BPS):
         body = _swap_body(row["address"], q["min_out"], q["ask_wallet"], fwd_gas=0)
         payload = _ton_transfer_body(row["address"], nano, body)
         res = _send(phrase, row["derivation_index"], q["pay_to"], q["value"], payload,
-                    row["version"] or "", reserve=1_000_000)
+                    row["version"] or "", reserve=1_000_000, me=row["address"], have=have)
+    sq_used = int(res.get("seqno") or 0)
+    if quick:
+        res.update(mint=mint, out_raw=q["ask_units"], filled=0, min_out=q["min_out"])
+        return res
     want = int(q["min_out"])
     got = 0
     seen = False
     fails = 0
-    for _ in range(4):
-        time.sleep(2.5)
+    for _i in range(10):
+        time.sleep(0.3 if _i < 5 else 0.7)
         try:
             got = token_balance(row["address"], mint) - base
             seen = True
             fails = 0
         except Exception:
             fails += 1
-        if got >= want:
+        if got > 0:
             break
+    _sent = bool(sq_used) and _applied(row["address"], sq_used, False)
+    if got <= 0 and _sent:
+        for _ in range(3):
+            time.sleep(0.8)
+            got = token_balance(row["address"], mint) - base
+            if got > 0:
+                break
+    if got <= 0 and not _sent:
+        try:
+            q2 = quote_buy(mint, nano, min(2000, max(300, int(slip_bps or 500) * 2)))
+        except Exception:
+            q2 = None
+        if q2:
+            try:
+                body2 = _swap_body(row["address"], q2["min_out"], q2["ask_wallet"], fwd_gas=0)
+                payload2 = _ton_transfer_body(row["address"], nano, body2)
+                _send(phrase, row["derivation_index"], q2["pay_to"], int(q2["value"]),
+                      payload2, row["version"] or "", reserve=1_000_000,
+                      me=row["address"], have=have)
+                for _j in range(8):
+                    time.sleep(0.3 if _j < 4 else 0.7)
+                    got = token_balance(row["address"], mint) - base
+                    if got > 0:
+                        break
+                if got > 0:
+                    q = q2
+                    seen = True
+            except Exception:
+                pass
     if not seen and fails:
         got = int(q["ask_units"])
     if got <= 0:
-        raise SwapError("жетоны не пришли, TON вернулся рефандом")
+        try:
+            _x = ton.last_exit(row["address"])
+        except Exception:
+            _x = ""
+        raise SwapError("жетоны не пришли, TON вернулся рефандом" + ((" · " + _x) if _x else ""))
     res.update(mint=mint, out_raw=q["ask_units"], filled=got, min_out=q["min_out"])
     return res
 
@@ -463,7 +589,7 @@ def presale_of(mint: str) -> str:
     return out
 
 
-def buy_curve(conn, cfg, wallet_id, mint, nano, slip_bps=0):
+def buy_curve(conn, cfg, wallet_id, mint, nano, slip_bps=0, quick=False):
     from pytoniq_core import begin_cell
 
     row, phrase = _phrase(conn, cfg, wallet_id)
@@ -494,18 +620,43 @@ def buy_curve(conn, cfg, wallet_id, mint, nano, slip_bps=0):
     qid = int(time.time() * 1000) & 0x7FFFFFFFFFFFFFFF
     body = (begin_cell().store_uint(CURVE_BUY, 32).store_uint(qid, 64)
             .store_coins(int(nano)).store_coins(int(min_out)).end_cell())
+    if quick:
+        body0 = (begin_cell().store_uint(CURVE_BUY, 32).store_uint(qid, 64)
+                 .store_coins(int(nano)).store_coins(int(min_out)).end_cell())
+        h0 = _send(phrase, row["derivation_index"], to, value, body0,
+                   row["version"] or "", reserve=1_000_000, me=row["address"], have=have)
+        return {"hash": h0, "wallet": row["address"], "filled": 0, "out_raw": 0}
     print("curve body", body.to_boc().hex())
-    h = _send(phrase, row["derivation_index"], to, value, body,
-              row["version"] or "", reserve=1_000_000)
+    h = ""
     got = 0
-    for _ in range(4):
-        time.sleep(2.5)
-        try:
-            got = token_balance(row["address"], mint) - base
-        except Exception:
-            continue
+    for _att in range(2):
+        body = (begin_cell().store_uint(CURVE_BUY, 32).store_uint(qid, 64)
+                .store_coins(int(nano)).store_coins(int(min_out)).end_cell())
+        h = _send(phrase, row["derivation_index"], to, value, body,
+                  row["version"] or "", reserve=1_000_000, me=row["address"], have=have)
+        for _j in range(8):
+            time.sleep(0.3 if _j < 4 else 0.7)
+            try:
+                got = token_balance(row["address"], mint) - base
+            except Exception:
+                continue
+            if got > 0:
+                break
         if got > 0:
             break
+        if _att == 0:
+            for _ in range(3):
+                time.sleep(1.5)
+                try:
+                    got = token_balance(row["address"], mint) - base
+                except Exception:
+                    pass
+                if got > 0:
+                    break
+            if got > 0:
+                break
+            min_out = max(1, min_out // 2)
+            print("curve retry", mint, min_out)
     return {"hash": h, "wallet": row["address"], "filled": got, "out_raw": got}
 
 
@@ -699,13 +850,24 @@ def sell(conn, cfg, wallet_id, mint, amount_raw, slip_bps=SLIP_BPS):
     if int(amount_raw) <= 0:
         raise SwapError("нулевой объём")
     q = quote_sell(mint, amount_raw, slip_bps)
-    have = int(ton.balance(row["address"]) * NANO)
+    try:
+        have = int(ton.balance(row["address"]) * NANO)
+    except Exception:
+        have = 1 << 62
     if have < int(q["value"]) + 1_000_000:
         v = have - 1_000_000
         if v < int(q["fwd"]) + 20_000_000:
             raise SwapError("мало TON: %.4f, нужно %.4f" % (have / NANO, (int(q["value"]) + 1_000_000) / NANO))
         q["value"] = v
-    owner_wallet = jetton_wallet(row["address"], mint)
+    owner_wallet = ""
+    for _ in range(3):
+        try:
+            owner_wallet = jetton_wallet(row["address"], mint)
+            break
+        except Exception:
+            time.sleep(0.5)
+    if not owner_wallet:
+        raise SwapError("не удалось получить jetton-кошелёк")
     if int(q.get("ver") or 2) == 1:
         body = _swap_body_v1(row["address"], q["min_out"], q["ask_wallet"])
     else:
@@ -723,6 +885,12 @@ def withdraw(conn, cfg, wallet_id, to, nano):
 
 
 def token_balance(addr, mint):
+    try:
+        d = ton._get("/v2/accounts/%s/jettons/%s" % (ton.raw(addr), ton.raw(mint)), ttl=0)
+        if d is not None:
+            return int(d.get("balance") or 0)
+    except Exception:
+        pass
     m = ton.addr_friendly(mint)
     for j in ton.jettons(addr):
         if ton.addr_friendly(j["mint"]) == m:
@@ -742,7 +910,7 @@ def token_meta(mint):
 
 def sell_pct(conn, cfg, wallet_id, mint, pct, slip_bps=SLIP_BPS):
     row, _ = _phrase(conn, cfg, wallet_id)
-    have = token_balance(row["address"], mint)
+    have = _bal_retry(row["address"], mint)
     if have <= 0:
         raise SwapError("на кошельке нет этого токена")
     pr = conn.execute(

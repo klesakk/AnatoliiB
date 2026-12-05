@@ -39,7 +39,7 @@ def check_daily(conn, client_id: int, lamports: int) -> None:
     used = daily_volume(conn, client_id)
     limit = daily_limit(conn, client_id)
     if used + lamports > limit:
-        raise ValueError(f"дневной лимит: потрачено {used / 1e9:.4f} из {limit / 1e9:.4f} SOL")
+        raise ValueError(f"дневной лимит: потрачено {used / 1e9:.4f} из {limit / 1e9:.4f} TON")
 
 def autowithdraw_min(conn, client_id: int) -> int:
     row = conn.execute(

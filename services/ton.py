@@ -43,7 +43,7 @@ def _wait():
 _CACHE: dict = {}
 
 
-def _get(path: str, params=None, attempts: int = 5, ttl: float = 0.0):
+def _get(path: str, params=None, attempts: int = 2, ttl: float = 0.0):
     ck = (path, repr(params))
     if ttl:
         hit = _CACHE.get(ck)
@@ -70,7 +70,7 @@ def _get(path: str, params=None, attempts: int = 5, ttl: float = 0.0):
             return d
         except Exception as e:
             last = e
-            time.sleep(0.3 * (1.5 ** i))
+            time.sleep(0.25 * (1.4 ** i))
     if last is not None:
         raise last
     return None
@@ -296,8 +296,8 @@ def price_usd() -> float:
     d = _get("/v2/rates", params={"tokens": "ton", "currencies": "usd"}, ttl=45)
     return float((d or {}).get("rates", {}).get("TON", {}).get("prices", {}).get("USD") or 0.0)
 
-def seqno(addr: str) -> int:
-    d = _get(f"/v2/wallets/{raw(addr)}", ttl=5)
+def seqno(addr: str, fresh: bool = False) -> int:
+    d = None if fresh else _get(f"/v2/wallets/{raw(addr)}", ttl=5)
     if d and "seqno" in d:
         return int(d["seqno"])
     try:
@@ -310,6 +310,17 @@ def seqno(addr: str) -> int:
     except Exception:
         pass
     return 0
+
+
+def last_exit(addr: str) -> str:
+    d = _get(f"/v2/blockchain/accounts/{raw(addr)}/transactions", {"limit": 1}, 3, 0) or {}
+    for t in d.get("transactions") or []:
+        cp = (t.get("compute_phase") or {}).get("exit_code")
+        ap = (t.get("action_phase") or {}).get("result_code")
+        if cp or ap:
+            return "exit %s / result %s" % (cp, ap)
+        return "ok"
+    return ""
 
 def run_method(addr: str, method: int, ttl: float = 0.0) -> list:
     ck = ("method", addr, method)
@@ -331,9 +342,11 @@ def run_method(addr: str, method: int, ttl: float = 0.0) -> list:
     return out
 
 def send_boc(boc: bytes) -> str:
+    import hashlib
+    _fallback = base64.urlsafe_b64encode(hashlib.sha256(boc).digest()).decode().rstrip("=")
     last = None
     body = {"boc": base64.b64encode(boc).decode()}
-    for i in range(5):
+    for i in range(6):
         _wait()
         try:
             r = requests.post(BASE + "/v2/blockchain/message",
@@ -342,18 +355,16 @@ def send_boc(boc: bytes) -> str:
                 try:
                     d = r.json()
                 except Exception:
-                    return r.text[:300]
-                return d.get("message_hash") or d.get("hash") or ""
+                    return (r.text or "").strip()[:300] or _fallback
+                return d.get("message_hash") or d.get("hash") or _fallback
             if r.status_code == 400 and "duplicate" in r.text.lower():
-                import hashlib
-                return base64.urlsafe_b64encode(
-                    hashlib.sha256(boc).digest()).decode().rstrip("=")
+                return _fallback
             if r.status_code == 429 or r.status_code >= 500:
                 raise RuntimeError(f"http {r.status_code}")
             raise TonError(f"{r.status_code}: {r.text[:200]}")
         except Exception as e:
             last = e
-            time.sleep(2 * (i + 1))
+            time.sleep(0.25 * (i + 1))
     raise last
 
 

@@ -15,3 +15,5 @@ backups/
 project_dump_*.txt
 
 *.bak*
+snapshot/
+tg.py.bak*

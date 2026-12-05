@@ -1,3 +1,5 @@
+import json
+import os
 import asyncio, json, os, time
 import requests
 
@@ -138,7 +140,7 @@ def _hit_text(tag: str, mint: str, amt: int, info: dict, sig: str) -> str:
 
 
 async def _buy_ton(bot, cfg, uid: int, mint: str, nano: int, tag: str,
-                   liq: float = 0.0, dex: str = "") -> None:
+                   liq: float = 0.0, dex: str = "", src: str = "") -> None:
     def work():
         nonlocal dex
         c = db.connect(cfg.db_path)
@@ -167,15 +169,9 @@ async def _buy_ton(bot, cfg, uid: int, mint: str, nano: int, tag: str,
                 base = TT.token_balance(w["address"], mint)
             except Exception:
                 base = 0
-            if not dex:
-                try:
-                    TT.bonding_data(mint)
-                    dex = "stonks-pump"
-                except Exception:
-                    pass
             if dex == "stonks-pump":
                 print("buy curve", mint[:10], amt, flush=True)
-                r = TT.buy_curve(c, cfg, w["id"], mint, amt, slip)
+                r = TT.buy_curve(c, cfg, w["id"], mint, amt, slip, quick=True)
             else:
                 omni = False
                 for _try in range(3):
@@ -200,31 +196,26 @@ async def _buy_ton(bot, cfg, uid: int, mint: str, nano: int, tag: str,
                         why = (str(e) or repr(e))[:60]
                         print("omni fail, ston fallback", mint[:10], why, flush=True)
                         try:
-                            r = TT.buy(c, cfg, w["id"], mint, amt, slip)
+                            r = TT.buy(c, cfg, w["id"], mint, amt, slip, quick=True, have_hint=bal)
                         except Exception as e2:
-                            return ("skip", "omni: %s / ston: %s"
-                                    % (why, (str(e2) or repr(e2))[:50]))
+                            try:
+                                TT.bonding_data(mint)
+                                r = TT.buy_curve(c, cfg, w["id"], mint, amt, slip, quick=True)
+                            except Exception:
+                                return ("skip", "omni: %s / ston: %s"
+                                        % (why, (str(e2) or repr(e2))[:50]))
                 else:
-                    r = TT.buy(c, cfg, w["id"], mint, amt, slip)
+                    r = TT.buy(c, cfg, w["id"], mint, amt, slip, quick=True, have_hint=bal)
             got = int(r.get("filled") or r.get("out_raw") or 0)
-            if got <= 0:
-                for _ in range(3):
-                    time.sleep(1.2)
-                    try:
-                        got = TT.token_balance(w["address"], mint) - base
-                    except Exception:
-                        got = 0
-                    if got > 0:
-                        break
             c.execute(
                 "INSERT INTO positions (wallet_id, mint, amount_raw, amount_start,"
-                " spent_lamports, spent_start, status, source)"
-                " VALUES (?,?,?,?,?,?,'open',?)",
-                (w["id"], mint, got, got, amt, amt, tag))
+                " spent_lamports, spent_start, status, source, source_addr)"
+                " VALUES (?,?,?,?,?,?,'open',?,?)",
+                (w["id"], mint, got, got, amt, amt, tag, src))
             c.commit()
             pid = c.execute("SELECT last_insert_rowid()").fetchone()[0]
             _bal_drop(w["id"])
-            return ("ok", r.get("hash") or r["wallet"], amt, pid)
+            return ("ok", r.get("hash") or r["wallet"], amt, pid, base, mint, w["address"])
         finally:
             c.close()
 
@@ -267,6 +258,41 @@ async def _buy_ton(bot, cfg, uid: int, mint: str, nano: int, tag: str,
     except Exception:
         pass
     await _say(bot, uid, _hit_text(tag, mint, amt, info, sig), _hit_kb(mint, pid))
+    if len(res) > 6:
+        asyncio.create_task(_confirm(bot, cfg, uid, pid, res[6], res[5], res[4]))
+
+
+async def _confirm(bot, cfg, uid: int, pid: int, addr: str, mint: str, base: int):
+    def poll():
+        for _ in range(12):
+            time.sleep(2)
+            try:
+                v = TT.token_balance(addr, mint) - base
+            except Exception:
+                continue
+            if v > 0:
+                return v
+        return 0
+
+    got = await asyncio.to_thread(poll)
+
+    def upd(v):
+        c = db.connect(cfg.db_path)
+        try:
+            if v > 0:
+                c.execute("UPDATE positions SET amount_raw = ?, amount_start = ? WHERE id = ?",
+                          (v, v, pid))
+            else:
+                c.execute("UPDATE positions SET status = 'closed', closed_at = datetime('now')"
+                          " WHERE id = ?", (pid,))
+            c.commit()
+        finally:
+            c.close()
+
+    await asyncio.to_thread(upd, got)
+    if got <= 0:
+        await _say(bot, uid, ("⚠️ <code>%s</code> токены не пришли, позиция закрыта") % mint[:8],
+                   _one_kb("меню", "m:main"))
 
 
 TONCENTER_TX = "https://toncenter.com/api/v3/transactions"
@@ -410,6 +436,52 @@ async def _guarded(*a, **kw):
         return await _buy_ton(*a, **kw)
 
 
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DEP = os.path.join(_ROOT, "data", "snipe_dep.json")
+HOT: dict[str, float] = {}
+HOTS: dict[str, float] = {}
+
+
+async def dep_loop(bot, cfg, slip: int):
+    while True:
+        try:
+            data = await asyncio.to_thread(_load, DEP)
+            for _u, items in (data or {}).items():
+                for it in items or []:
+                    if not isinstance(it, dict) or not it.get("on", 1):
+                        continue
+                    a = (it.get("a") or "").strip()
+                    if not a:
+                        continue
+                    try:
+                        d = await asyncio.to_thread(
+                            ton._get, "/v2/accounts/%s/events" % ton.raw(a), {"limit": 8}, 5, 0)
+                    except Exception:
+                        continue
+                    for e in (d or {}).get("events") or []:
+                        for act in e.get("actions") or []:
+                            if act.get("type") != "JettonMint":
+                                continue
+                            jm = act.get("JettonMint") or {}
+                            j = ((jm.get("jetton") or {}).get("address")) or ""
+                            if not j:
+                                continue
+                            try:
+                                mnt = ton.addr_friendly(j)
+                            except Exception:
+                                continue
+                            if mnt in HOTS:
+                                continue
+                            HOTS[mnt] = time.time()
+                            HOT[mnt] = time.time() + 240
+            _n = time.time()
+            for _k in [k for k, v in HOT.items() if v < _n - 600]:
+                HOT.pop(_k, None)
+        except Exception as e:
+            print("dep loop:", e)
+        await asyncio.sleep(6 + random.random() * 2)
+
+
 async def snipe_loop(bot, cfg, slip: int):
     try:
         await asyncio.to_thread(TT.quote_buy,
@@ -424,8 +496,29 @@ async def snipe_loop(bot, cfg, slip: int):
         try:
             data = await asyncio.to_thread(_load, SNIPE)
             active = {int(k): v for k, v in data.items() if v.get("on")}
+            try:
+                _dd = await asyncio.to_thread(_load, DEP) or {}
+            except Exception:
+                _dd = {}
+            for _k, _it in _dd.items():
+                try:
+                    _u = int(_k)
+                except Exception:
+                    continue
+                if _u in active:
+                    continue
+                if any(isinstance(x, dict) and x.get("on", 1) for x in (_it or [])):
+                    active[_u] = {"amount": 10_000_000, "min_liq": 300,
+                                  "mode": "fix", "pct": 5, "max_open": 0}
             if active:
-                for p in await _new_pools():
+                _pools = await _new_pools()
+                _have = {p["mint"] for p in _pools}
+                _n0 = time.time()
+                for _hm, _exp in list(HOT.items()):
+                    if _exp > _n0 and _hm not in _have:
+                        _pools.insert(0, {"mint": _hm, "liq": 0,
+                                          "born": HOTS.get(_hm) or _n0, "dex": ""})
+                for p in _pools:
                     mint = p["mint"]
                     now = time.time()
                     if mint in bought:
@@ -459,8 +552,13 @@ async def snipe_loop(bot, cfg, slip: int):
                             _cap = int(u.get("max_open") or 0)
                             if _cap and await asyncio.to_thread(_open_count, cfg, uid) >= _cap:
                                 continue
-                            jobs.append(_guarded(bot, cfg, uid, mint,
-                                                 int(u.get("amount", 10_000_000)),
+                            _m = u.get("mode") or "fix"
+                            _v = (int(u.get("amount") or 10_000_000) if _m == "fix"
+                                  else max(1, int(u.get("pct", 5))))
+                            _amt = await asyncio.to_thread(_size_from, cfg, uid, _m, _v)
+                            if _amt < 1_000_000:
+                                continue
+                            jobs.append(_guarded(bot, cfg, uid, mint, _amt,
                                                  "снайп", liq, p.get("dex", "")))
                         if jobs:
                             await asyncio.gather(*jobs, return_exceptions=True)
@@ -468,7 +566,7 @@ async def snipe_loop(bot, cfg, slip: int):
                         print("snipe item:", e)
         except Exception as e:
             print("snipe loop:", e)
-        await asyncio.sleep(4 + random.random())
+        await asyncio.sleep(6 + random.random())
 
 
 _seen_ev: dict[int, set[str]] = {}
@@ -511,6 +609,31 @@ def _mint_by_presale(contract: str, tgt: str) -> str:
     return ""
 
 
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CURSOR = os.path.join(_ROOT, "data", "copy_cursor.json")
+
+
+def _cur_all() -> dict:
+    try:
+        with open(CURSOR, "r", encoding="utf-8") as f:
+            return json.load(f) or {}
+    except Exception:
+        return {}
+
+
+def _cur_put(key: str, target: str, cur: dict, seen: set) -> None:
+    try:
+        d = _cur_all()
+        d[key] = {"target": target, "lt": int(cur.get("lt") or 0),
+                       "seen": list(seen)[-50:]}
+        p = CURSOR + ".tmp"
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump(d, f)
+        os.replace(p, CURSOR)
+    except Exception:
+        pass
+
+
 async def _ton_buys(addr: str, seen: set[str], cursor: dict) -> list[str]:
     def get():
         return ton._get(f"/v2/accounts/{ton.raw(addr)}/events", params={"limit": 20}) or {}
@@ -527,6 +650,7 @@ async def _ton_buys(addr: str, seen: set[str], cursor: dict) -> list[str]:
         if top > base:
             cursor["lt"] = top
     out = []
+    budget = 3
     for e in evs:
         lt = int(e.get("lt") or 0)
         if base and lt <= base:
@@ -558,6 +682,9 @@ async def _ton_buys(addr: str, seen: set[str], cursor: dict) -> list[str]:
                     continue
             except Exception:
                 continue
+            if budget <= 0:
+                continue
+            budget -= 1
             m = await asyncio.to_thread(_mint_by_presale, dst.get("address") or "", addr)
             if m:
                 out.append(m)
@@ -567,59 +694,103 @@ async def _ton_buys(addr: str, seen: set[str], cursor: dict) -> list[str]:
     return out
 
 
+def _copy_items(v: dict) -> list[dict]:
+    out = []
+    for it in (v.get("items") or []):
+        t = (it.get("t") or "").strip()
+        if t:
+            out.append({"t": t, "on": 1 if it.get("on", 1) else 0})
+    if not out and (v.get("target") or "").strip():
+        out.append({"t": v["target"].strip(), "on": 1})
+    return out
+
+
+
+def _size_from(cfg, uid: int, mode: str, val: int, cap: bool = True) -> int:
+    """Размер входа в нано TON: fix — val уже в нано, pct — val процентов свободного баланса."""
+    if mode != "pct":
+        return int(val)
+    c = db.connect(cfg.db_path)
+    try:
+        cl = c.execute("SELECT * FROM clients WHERE telegram_id = ?", (uid,)).fetchone()
+        if not cl:
+            return 0
+        w = _first_ton(c, cl["id"])
+        if not w:
+            return 0
+        bal = _bal_cached(w["id"], w["address"])
+        res = min(RESERVE, bal // 4)
+        amt = int(max(0, bal - res) * max(1, min(100, int(val))) / 100)
+        if cap:
+            amt = min(amt, _max_pos(c, cl["id"]))
+        return max(0, amt)
+    finally:
+        c.close()
+
 async def copy_loop(bot, cfg, slip: int):
     while True:
         try:
             data = await asyncio.to_thread(_load, COPY)
             for k, v in list(data.items()):
-                target = (v.get("target") or "").strip()
-                if not target:
-                    continue
                 uid = int(k)
-                seen = _seen_ev.setdefault(uid, set())
-                if _seen_tgt.get(uid) != target:
-                    seen.clear()
-                    _seen_tgt[uid] = target
-                cur = _seen_cur.setdefault(uid, {})
-                first = not seen
-                mints = await _ton_buys(target, seen, cur)
-                print("copy", target[:8], len(mints), flush=True)
-                if first:
-                    await _say(bot, uid, ("👀 слежу за <code>%s…</code>" + chr(10)
-                                          + "<i>в истории %d покупок, жду следующую</i>")
-                               % (target[:8], len(mints)))
-                    continue
-                if not mints:
-                    continue
-                pct = max(1, int(v.get("pct", 5)))
+                _mode = v.get("mode") or "pct"
+                _val = (int(v.get("amount") or 0) if _mode == "fix"
+                        else max(1, int(v.get("pct", 5))))
+                for it in _copy_items(v):
+                    if not it["on"]:
+                        continue
+                    target = it["t"]
+                    key = "%d:%s" % (uid, target)
+                    saved = await asyncio.to_thread(_cur_all)
+                    st = saved.get(key) or {}
+                    if not st:
+                        old = saved.get(str(uid)) or {}
+                        if (old.get("target") or "") == target:
+                            st = old
+                    cur = {"lt": int(st.get("lt") or 0)}
+                    seen = set(st.get("seen") or [])
+                    first = not seen and not cur["lt"]
+                    mints = await _ton_buys(target, seen, cur)
+                    await asyncio.to_thread(_cur_put, key, target, cur, seen)
+                    print("copy", target[:8], len(mints), flush=True)
+                    if first:
+                        await _say(bot, uid, ("👀 слежу за <code>%s…</code>" + chr(10)
+                                              + "<i>в истории %d покупок, жду следующую</i>")
+                                   % (target[:8], len(mints)))
+                        continue
+                    if not mints:
+                        continue
 
-                def size():
-                    c = db.connect(cfg.db_path)
+                    def size():
+                        c = db.connect(cfg.db_path)
+                        try:
+                            cl = c.execute("SELECT * FROM clients WHERE telegram_id = ?", (uid,)).fetchone()
+                            if not cl:
+                                return 0
+                            w = _first_ton(c, cl["id"])
+                            if not w:
+                                return 0
+                            bal = _bal_cached(w["id"], w["address"])
+                            res = min(RESERVE, bal // 4)
+                            if _mode == "fix":
+                                amt = int(_val)
+                            else:
+                                amt = int(max(0, bal - res) * _val / 100)
+                            print("copy size", uid, "mode", _mode, "bal", bal, "val", _val,
+                                  "amt", amt, flush=True)
+                            return max(0, min(amt, _max_pos(c, cl["id"])))
+                        finally:
+                            c.close()
+
                     try:
-                        cl = c.execute("SELECT * FROM clients WHERE telegram_id = ?", (uid,)).fetchone()
-                        if not cl:
-                            return 0
-                        w = _first_ton(c, cl["id"])
-                        if not w:
-                            return 0
-                        bal = _bal_cached(w["id"], w["address"])
-                        res = min(RESERVE, bal // 4)
-                        amt = int(max(0, bal - res) * pct / 100)
-                        print("copy size", uid, "bal", bal, "res", res, "pct", pct,
-                              "amt", amt, flush=True)
-                        return max(0, min(amt, _max_pos(c, cl["id"])))
-                    finally:
-                        c.close()
-
-                try:
-                    amt = await asyncio.to_thread(size)
-                except Exception:
-                    continue
-                if amt < 1_000_000:
-                    print("copy skip amt", amt, flush=True)
-                    continue
-                for mint in mints[:3]:
-                    await _buy_ton(bot, cfg, uid, mint, amt, "копия")
+                        amt = await asyncio.to_thread(size)
+                    except Exception:
+                        continue
+                    if amt < 1_000_000:
+                        print("copy skip amt", amt, flush=True)
+                        continue
+                    for mint in mints[:3]:
+                        await _buy_ton(bot, cfg, uid, mint, amt, "копия", src=target)
         except Exception as e:
             print("copy loop:", e)
-        await asyncio.sleep(3 + random.random())
+        await asyncio.sleep(5 + random.random())
