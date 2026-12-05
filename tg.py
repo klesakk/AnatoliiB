@@ -1133,6 +1133,7 @@ async def screen_wallets(bot: Bot, uid: int, chat_id: int):
     chain = await asyncio.to_thread(chain_of, uid)
     rows = [w for w in rows if (w.get("chain") or "sol") == chain]
     cur = STATE_DATA.get(uid, {}).get("wid") or await _active_wid(uid)
+    rows.sort(key=lambda w: 0 if w["id"] == cur else 1)
     rpc = solana_client.connect(cfg.rpc_url)
 
     async def _bal(addr):
@@ -5167,11 +5168,31 @@ async def cb_withdraw(cb: CallbackQuery, state: FSMContext):
     await cb.answer()
     STATE_DATA[cb.from_user.id] = {"wid": int(cb.data[3:])}
     await state.set_state(S.wd_addr)
+    _w = None
+    try:
+        def _g():
+            c = _conn()
+            try:
+                return dict(own(c, cb.from_user.id, int(cb.data[3:])))
+            finally:
+                c.close()
+        _w = await asyncio.to_thread(_g)
+    except Exception:
+        _w = None
+    _src = ""
+    if _w:
+        try:
+            _bal = await balance_of(_w["address"], "ton")
+        except Exception:
+            _bal = "—"
+        _src = f"с кошелька <code>{short(_w['address'], 8)}</code> · {_bal}\n{DIV}\n"
+    _kbd = InlineKeyboardMarkup(inline_keyboard=[
+        [Btn("Сменить кошелёк", "m:wal", "wal", "primary")],
+        [Btn("Отмена", "m:main", "cross", "danger")]])
     await render(cb.bot, cb.message.chat.id, cb.from_user.id,
-                 f"{em('coin', '🪙')} <b>Вывод</b>\n{DIV}\n"
+                 f"{em('coin', '🪙')} <b>Вывод</b>\n{DIV}\n{_src}"
                  "Пришли адрес получателя.\n\n"
-                 "<i>Вывод идёт с выбранного кошелька, комиссию сети платит он же.</i>",
-                 kb_cancel())
+                 "<i>комиссию сети платит кошелёк-отправитель</i>", _kbd)
 
 @dp.message(S.wd_addr, ~F.text.startswith("/"))
 async def st_wd_addr(m: Message, state: FSMContext):
