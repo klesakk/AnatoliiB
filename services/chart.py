@@ -87,7 +87,7 @@ def _ton_candles(pool: str, tf: str = "15", limit: int = 80) -> list:
     return out
 
 
-_MAP = {"5": ("minute", 5), "15": ("minute", 15), "60": ("hour", 1), "240": ("hour", 4)}
+_MAP = {"1": ("minute", 1), "5": ("minute", 5), "15": ("minute", 15), "60": ("hour", 1), "240": ("hour", 4)}
 
 
 def _fetch(pool: str, tf: str = "15", limit: int = 80, net: str = "solana") -> list:
@@ -118,13 +118,14 @@ def candles(pool: str, tf: str = "15", limit: int = 80, net: str = "solana",
     data = _fetch(pool, tf, limit, net)
     if not data and net == "ton":
         data = _ton_candles(pool, tf, limit)
-    if data and len(data) < 12 and tf in ("240", "D"):
-        _sub = "60" if tf == "240" else "240"
-        _k = 4 if tf == "240" else 6
+    if data and len(data) < 40 and tf != "1":
+        _sub = {"5": "1", "15": "5", "60": "15", "240": "60", "D": "240"}.get(tf)
+        _k = {"5": 5, "15": 3, "60": 4, "240": 4, "D": 6}.get(tf, 3)
         try:
-            _b = _fetch(pool, _sub, limit * _k, net)
-            if _b:
-                data = _agg(_b, _k)[-limit:]
+            if _sub:
+                _b = _fetch(pool, _sub, limit * _k, net)
+                if _b and len(_b) > len(data):
+                    data = _agg(_b, _k)[-limit:]
         except Exception:
             pass
     if not data and hit and hit[1]:
@@ -846,22 +847,22 @@ def png(data: list, mint: str, tf: str, meta: dict | None = None, w: int = 1000,
         bx = 26 + i3 * cw2
         if i3:
             d.line([(bx - 13, 76), (bx - 13, 102)], fill=(30, 38, 50))
-        d.text((bx, 76), name, font=_f(9), fill=dim)
-        d.text((bx, 87), str(val or "0"), font=_f(14, True), fill=white)
+        d.text((bx, 72), name, font=_f(12), fill=dim)
+        d.text((bx, 90), str(val or "0"), font=_f(22, True), fill=white)
 
-    d.line([(26, 110), (w - 26, 110)], fill=(26, 34, 45))
+    d.line([(26, 122), (w - 26, 122)], fill=(26, 34, 45))
 
     tx = 26
     for key, label in LABELS.items():
         fnt = _f(14, key == tf)
         tw = d.textlength(label, font=fnt)
-        d.text((tx, 124), label, font=fnt, fill=white if key == tf else dim)
+        d.text((tx, 136), label, font=fnt, fill=white if key == tf else dim)
         if key == tf:
-            d.rounded_rectangle([tx, 145, tx + tw, 147], 1, fill=accent)
+            d.rounded_rectangle([tx, 157, tx + tw, 159], 1, fill=accent)
         tx += tw + 20
 
     left, right = 20, w - 84
-    top, volh = 166, 62
+    top, volh = 178, 62
     bot = h - 46 - volh
     hs = sorted(c["c"] for c in data)
     ls = list(hs)
