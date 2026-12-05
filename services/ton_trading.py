@@ -1053,8 +1053,32 @@ def sell(conn, cfg, wallet_id, mint, amount_raw, slip_bps=SLIP_BPS):
     return res
 def withdraw(conn, cfg, wallet_id, to, nano):
     row, phrase = _phrase(conn, cfg, wallet_id)
-    return _send(phrase, row["derivation_index"], ton.raw(to), int(nano), None,
-                  row["version"] or "")
+    nano = int(nano)
+    if nano <= 0:
+        raise SwapError("нулевой объём")
+    to = ton.raw(ton.addr_friendly(to))
+    st = None
+    for _try in range(2):
+        r = _send(phrase, row["derivation_index"], to, nano, None, row["version"] or "")
+        h = r.get("hash") or ""
+        if isinstance(h, dict):
+            h = h.get("hash") or ""
+        st = _msg_ok(h) if h else None
+        if st is None:
+            sq = int(r.get("seqno") or 0)
+            for _i in range(8):
+                try:
+                    if sq and ton.seqno(row["address"], fresh=True) > sq:
+                        st = "ok"
+                        break
+                except Exception:
+                    pass
+                time.sleep(1.0)
+        if st == "ok":
+            return r
+        if st == "fail":
+            raise SwapError("перевод не прошёл")
+    raise SwapError("перевод не подтвердился")
 
 
 def token_balance(addr, mint):

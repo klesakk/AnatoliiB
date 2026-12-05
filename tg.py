@@ -5276,9 +5276,12 @@ async def st_wd_amount(m: Message, state: FSMContext):
                      f"{em('cross', '❌')} <b>Перевод не прошёл</b>\n<code>{str(e)[:180]}</code>", kb_back())
         return
     STATE_DATA.pop(uid, None)
-    await screen_main(m.bot, uid, chat_id,
-                      f"{em('check', '✅')} <b>Отправлено {sol_str(lamports / LAMPORTS)} {unit_of(chain_of(uid))}</b>\n"
-                      f"<a href=\"{_tx_url(sig)}\">транзакция</a>")
+    _wkb = InlineKeyboardMarkup(inline_keyboard=[
+        [Btn("Кошельки", "m:wal", "wal", "primary")],
+        [Btn("Меню", "m:main", "home", "primary")]])
+    await render(m.bot, chat_id, uid,
+                 f"{em('check', '✅')} <b>Отправлено {sol_str(lamports / LAMPORTS)} {unit_of(chain_of(uid))}</b>\n"
+                 f"<a href=\"{_tx_url(sig)}\">транзакция</a>", _wkb)
 
 # ---------------------------------------------------------------- настройки
 PRESETS = {
