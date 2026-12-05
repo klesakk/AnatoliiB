@@ -64,6 +64,22 @@ def _max_pos(c, client_id: int) -> int:
     return int(r["max_position_lamports"] or 0) if r and r["max_position_lamports"] else 200_000_000
 
 
+_RECENT: dict = {}
+
+
+def _recently_bought(mint: str, ttl: float = 180.0) -> bool:
+    now = time.time()
+    if len(_RECENT) > 500:
+        for _k in [k for k, v in _RECENT.items() if v < now - ttl]:
+            _RECENT.pop(_k, None)
+    t = _RECENT.get(mint)
+    return bool(t and now - t < ttl)
+
+
+def _mark_bought(mint: str) -> None:
+    _RECENT[mint] = time.time()
+
+
 DIVS = "━━━━━━━━━━━━"
 
 
@@ -154,6 +170,9 @@ async def _buy_ton(bot, cfg, uid: int, mint: str, nano: int, tag: str,
             amt = min(int(nano), _max_pos(c, cl["id"]))
             if amt <= 0:
                 return None
+            if _recently_bought(mint):
+                return ("dup",)
+            _mark_bought(mint)
             try:
                 bal = _bal_cached(w["id"], w["address"])
             except Exception:
@@ -249,6 +268,8 @@ async def _buy_ton(bot, cfg, uid: int, mint: str, nano: int, tag: str,
         return
     if res[0] == "skip":
         print("skip", mint, res[1])
+        return
+    if res[0] == "dup":
         return
     sig, amt = res[1], res[2]
     pid = res[3] if len(res) > 3 else 0
@@ -535,8 +556,8 @@ async def snipe_loop(bot, cfg, slip: int):
                     if _exp > _n0 and _hm not in _have:
                         _pools.insert(0, {"mint": _hm, "liq": 0,
                                           "born": HOTS.get(_hm) or _n0, "dex": ""})
-                _age = max([int((v or {}).get("max_age") or 2700)
-                            for v in active.values()] or [2700])
+                _age = max([int((v or {}).get("max_age") or 600)
+                            for v in active.values()] or [600])
                 for p in _pools:
                     mint = p["mint"]
                     now = time.time()
@@ -562,6 +583,8 @@ async def snipe_loop(bot, cfg, slip: int):
                             kind, _ = TI.verdict(info)
                             if kind == "bad":
                                 continue
+                        if _recently_bought(mint):
+                            continue
                         jobs = []
                         for uid, u in active.items():
                             if liq and liq < int(u.get("min_liq", 300)):
@@ -809,6 +832,10 @@ async def copy_loop(bot, cfg, slip: int):
                         print("copy skip amt", amt, flush=True)
                         continue
                     for mint in mints[:3]:
+                        if _recently_bought(mint):
+                            continue
+                        if await asyncio.to_thread(_has_open, cfg, uid, mint):
+                            continue
                         await _buy_ton(bot, cfg, uid, mint, amt, "копия", src=target)
         except Exception as e:
             print("copy loop:", e)
