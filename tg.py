@@ -393,10 +393,10 @@ def migrate():
     if "spent_start" not in pcols:
         c.execute("ALTER TABLE positions ADD COLUMN spent_start TEXT")
         c.execute("UPDATE positions SET spent_start = spent_lamports WHERE spent_start IS NULL")
-        c.execute("UPDATE positions SET closed_at = opened_at WHERE status = 'closed'"
-                  " AND closed_at IS NULL")
-        c.execute("UPDATE positions SET pnl_lamports = -spent_lamports WHERE status = 'closed'"
-                  " AND pnl_lamports IS NULL")
+    c.execute("UPDATE positions SET closed_at = opened_at WHERE status = 'closed'"
+              " AND closed_at IS NULL")
+    c.execute("UPDATE positions SET pnl_lamports = -spent_lamports WHERE status = 'closed'"
+              " AND pnl_lamports IS NULL")
     wl = [r[1] for r in c.execute("PRAGMA table_info(wallets)").fetchall()]
     if "chain" not in wl:
         c.execute("ALTER TABLE wallets ADD COLUMN chain TEXT NOT NULL DEFAULT 'sol'")
