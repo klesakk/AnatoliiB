@@ -583,7 +583,9 @@ async def snipe_loop(bot, cfg, slip: int):
                     try:
                         await asyncio.to_thread(TT.bonding_data, mint)
                     except Exception:
-                        continue
+                        _dx = (p.get("dex") or "")
+                        if "ston" not in _dx:
+                            continue
                     try:
                         info = await asyncio.to_thread(TI.fetch, mint)
                         pair = info.get("pair") or {}
