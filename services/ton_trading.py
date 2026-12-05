@@ -260,9 +260,9 @@ def _send_v5(phrase, to_addr, value, payload, tk=False, reserve=TON_RESERVE, hav
     wid = WalletV5WalletID(workchain=0, subwallet_number=0,
                            network_global_id=-239).pack()
     body = PCell.one_from_boc(payload.to_boc(False)) if payload is not None else PCell.empty()
-    inner = (begin_cell().store_uint(0, 1).store_uint(1, 1).store_uint(1, 1).store_uint(0, 1)
+    inner = (begin_cell().store_uint(0, 1).store_uint(1, 1)\n             .store_uint(1 if bounce else 0, 1).store_uint(0, 1)
              .store_uint(0, 2).store_address(PAddress(to_addr)).store_coins(int(value))
-             .store_uint(1 if bounce else 0, 1).store_coins(0).store_coins(0).store_uint(0, 64).store_uint(0, 32)
+             .store_uint(0, 1).store_coins(0).store_coins(0).store_uint(0, 64).store_uint(0, 32)
              .store_uint(0, 1).store_uint(1, 1)
              .store_ref(body).end_cell())
     lk = _lk(me)

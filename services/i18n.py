@@ -2383,6 +2383,7 @@ _EXTRA.update({"повторить": {"en": "Retry", "zh": "重试", "es": "Repe
 _EXTRA.update({"тормозит": {"en": "lagging", "zh": "卡顿", "es": "va lento", "tr": "yavaş"}, "ответа": {"en": "response", "zh": "响应", "es": "respuesta", "tr": "yanıt"}})
 _EXTRA.update({"повторяю": {"en": "retrying", "zh": "重试中", "es": "reintento", "tr": "tekrar deniyorum"}})
 _EXTRA.update({"подтвердился": {"en": "confirmed", "zh": "已确认", "es": "confirmado", "tr": "onaylandı"}})
+_EXTRA.update({"подтверждения": {"en": "confirmation", "zh": "确认", "es": "confirmación", "tr": "onay"}})
 _EXTRA.update({"состояние": {"en": "state", "zh": "状态", "es": "estado", "tr": "durum"}, "транзакции": {"en": "transaction", "zh": "交易", "es": "transacción", "tr": "işlem"}, "хешу": {"en": "hash", "zh": "哈希", "es": "hash", "tr": "hash"}, "сообщения": {"en": "message", "zh": "消息", "es": "mensaje", "tr": "mesaj"}})
 
 _EXTRA.update({"поднять лимит": {"en": "Raise limit", "zh": "提高限额", "es": "Subir límite", "tr": "Limiti yükselt"}})
