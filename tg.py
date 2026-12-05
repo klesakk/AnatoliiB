@@ -4011,7 +4011,7 @@ def kb_busy():
 
 
 async def _await_fill(bot, uid: int, chat_id: int, wid: int, mint: str, pid: int,
-                      lamports: int):
+                      lamports: int, base: int = 0):
     def work():
         c = _conn()
         try:
@@ -4020,7 +4020,7 @@ async def _await_fill(bot, uid: int, chat_id: int, wid: int, mint: str, pid: int
             best, same = 0, 0
             for _ in range(30):
                 try:
-                    have = TT.token_balance(addr, mint)
+                    have = TT.token_balance(addr, mint) - base
                 except Exception:
                     have = 0
                 if have > best:
@@ -4039,8 +4039,8 @@ async def _await_fill(bot, uid: int, chat_id: int, wid: int, mint: str, pid: int
                 ep = Pos.entry_price(int(lamports), have, dec)
                 c.execute("UPDATE positions SET amount_raw = ?, amount_start = ?,"
                           " spent_start = ?, entry_price = ?, token_decimals = ?,"
-                          " status = 'open' WHERE id = ?",
-                          (have, have, int(lamports), ep, dec, pid))
+                          " base_bal = ?, status = 'open' WHERE id = ?",
+                          (have, have, int(lamports), ep, dec, int(base or 0), pid))
                 c.commit()
                 return have
             c.execute("DELETE FROM positions WHERE id = ? AND status = 'pending'", (pid,))
@@ -4171,6 +4171,12 @@ async def cb_buy_go(cb: CallbackQuery, state: FSMContext):
                     " VALUES (?,?,?,?,?,'pending')",
                     (wid, mint, 0, int(lamports), None))
                 c.commit()
+                _w0 = c.execute("SELECT address FROM wallets WHERE id = ?", (wid,)).fetchone()
+                _b0 = 0
+                try:
+                    _b0 = TT.token_balance(_w0["address"], mint)
+                except Exception:
+                    _b0 = 0
                 _pid = _pc.lastrowid
                 try:
                     if TT.is_curve(mint):
@@ -4186,7 +4192,7 @@ async def cb_buy_go(cb: CallbackQuery, state: FSMContext):
                 _have = 0
                 for _ in range(3):
                     try:
-                        _have = TT.token_balance(_w["address"], mint)
+                        _have = TT.token_balance(_w["address"], mint) - _b0
                     except Exception:
                         _have = 0
                     if _have > 0:
@@ -4194,7 +4200,7 @@ async def cb_buy_go(cb: CallbackQuery, state: FSMContext):
                     time.sleep(0.4)
                 if _have <= 0:
                     return ("ton:" + (r.get("hash") or r["wallet"]),
-                            int(r.get("out_raw") or 0), -_pid)
+                            int(r.get("out_raw") or 0), -_pid, _b0)
                 try:
                     _dec = int(TT.token_meta(mint).get("decimals") or 9)
                 except Exception:
@@ -4203,8 +4209,9 @@ async def cb_buy_go(cb: CallbackQuery, state: FSMContext):
                 _ep = Pos.entry_price(int(lamports), got, _dec)
                 c.execute(
                     "UPDATE positions SET amount_raw = ?, amount_start = ?, spent_start = ?,"
-                    " entry_price = ?, token_decimals = ?, status = 'open' WHERE id = ?",
-                    (got, got, int(lamports), _ep, _dec, _pid))
+                    " entry_price = ?, token_decimals = ?, base_bal = ?,"
+                    " status = 'open' WHERE id = ?",
+                    (got, got, int(lamports), _ep, _dec, int(_b0 or 0), _pid))
                 c.commit()
                 return "ton:" + (r.get("hash") or r["wallet"]), got, _pid
             sig, q = T.buy(c, cfg, wid, mint, lamports, slip)
@@ -4213,7 +4220,9 @@ async def cb_buy_go(cb: CallbackQuery, state: FSMContext):
             c.close()
 
     try:
-        sig, out_raw, pid = await asyncio.to_thread(work)
+        _res = await asyncio.to_thread(work)
+        sig, out_raw, pid = _res[0], _res[1], _res[2]
+        _b0 = _res[3] if len(_res) > 3 else 0
         await asyncio.to_thread(set_chain, uid, tchain)
         out = out_raw / LAMPORTS
     except Exception as e:
@@ -4281,7 +4290,7 @@ async def cb_buy_go(cb: CallbackQuery, state: FSMContext):
                      "<i>\u0436\u0434\u0443 \u0437\u0430\u0447\u0438\u0441\u043b\u0435\u043d\u0438\u044f \u0442\u043e\u043a\u0435\u043d\u043e\u0432, "
                      "\u043a\u0430\u0440\u0442\u043e\u0447\u043a\u0430 \u043e\u0442\u043a\u0440\u043e\u0435\u0442\u0441\u044f \u0441\u0430\u043c\u0430</i>",
                      kb_back())
-        asyncio.create_task(_await_fill(cb.bot, uid, chat_id, wid, mint, -pid, lamports))
+        asyncio.create_task(_await_fill(cb.bot, uid, chat_id, wid, mint, -pid, lamports, _b0))
         return
     if tchain == "ton" and not pid:
         await render(cb.bot, chat_id, uid,
@@ -6079,13 +6088,21 @@ def _orders_tick():
                 och = ((_w["chain"] if _w else None) or "sol")
                 if o["side"] == "buy":
                     if och == "ton":
+                        _lb = 0
+                        try:
+                            _lw = c.execute("SELECT address FROM wallets WHERE id = ?",
+                                            (o["wallet_id"],)).fetchone()
+                            _lb = TT.token_balance(_lw["address"], o["mint"])
+                        except Exception:
+                            _lb = 0
                         _r = TT.buy(c, cfg, o["wallet_id"], o["mint"], int(o["lamports"] or 0), oslip)
                         c.execute(
                             "INSERT INTO positions (wallet_id, mint, amount_raw, amount_start,"
-                            " spent_lamports, spent_start, status) VALUES (?,?,?,?,?,?,'open')",
+                            " spent_lamports, spent_start, status, base_bal)"
+                            " VALUES (?,?,?,?,?,?,'open',?)",
                             (o["wallet_id"], o["mint"], int(_r.get("filled") or _r["out_raw"]),
                              int(_r.get("filled") or _r["out_raw"]), int(o["lamports"] or 0),
-                             int(o["lamports"] or 0)))
+                             int(o["lamports"] or 0), _lb))
                         c.commit()
                         sig = "ton:" + (_r.get("hash") or _r["wallet"])
                     else:
@@ -6561,10 +6578,11 @@ async def _ton_watch_loop(bot: Bot):
                     def fixamt(p=dpid, v=have):
                         c = _conn()
                         try:
-                            r2 = c.execute("SELECT amount_raw FROM positions WHERE id = ?",
-                                           (p,)).fetchone()
+                            r2 = c.execute("SELECT amount_raw, base_bal FROM positions"
+                                           " WHERE id = ?", (p,)).fetchone()
                             old = int(r2["amount_raw"] or 0) if r2 else 0
-                            if old == v:
+                            v = v - int((r2["base_bal"] if r2 else 0) or 0)
+                            if v <= 0 or old == v:
                                 return
                             c.execute("UPDATE positions SET amount_raw = ?"
                                       " WHERE id = ? AND status = 'open'", (str(v), p))
