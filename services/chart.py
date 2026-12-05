@@ -165,6 +165,12 @@ def resolve(mint: str, net: str = "solana") -> str:
             if r.status_code == 200:
                 data = (r.json() or {}).get("data") or []
                 if data:
+                    def _lq(it):
+                        try:
+                            return float((it.get("attributes") or {}).get("reserve_in_usd") or 0)
+                        except Exception:
+                            return 0.0
+                    data.sort(key=_lq, reverse=True)
                     out = ((data[0].get("attributes") or {}).get("address")) or ""
             break
         except Exception:
