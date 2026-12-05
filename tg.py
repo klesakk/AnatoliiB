@@ -4320,11 +4320,28 @@ async def do_sell(bot: Bot, uid: int, chat_id: int, pct: int, pid: int | None = 
             return sig, int(q.get("outAmount", 0)) / LAMPORTS, aw
         finally:
             c.close()
-    try:
-        sig, out, extra = await asyncio.to_thread(work)
-    except Exception as e:
+    _err = None
+    for _try in range(2):
+        try:
+            sig, out, extra = await asyncio.to_thread(work)
+            _err = None
+            break
+        except Exception as e:
+            _err = e
+            _m = str(e).lower()
+            if _try == 0 and any(k in _m for k in ("429", "rate", "timeout", "сеть", "http 5")):
+                try:
+                    await render(bot, chat_id, uid,
+                                 "⏳ <b>сеть тормозит, повторяю</b>\n"
+                                 "<i>%s</i>" % str(e)[:80].replace("<", "&lt;"))
+                except Exception:
+                    pass
+                await asyncio.sleep(2.0)
+                continue
+            break
+    if _err is not None:
         await render(bot, chat_id, uid,
-                     f"{em('cross','❌')} <b>Продажа не прошла</b>\n<code>{str(e)[:180]}</code>", kb_back())
+                     f"{em('cross','❌')} <b>Продажа не прошла</b>\n<code>{str(_err)[:180]}</code>", kb_back())
         return
 
     if out:
@@ -6184,6 +6201,21 @@ async def _ton_incoming(bot: Bot, tg: int, wid: int, addr: str, mint: str, delta
             pass
 
 
+_DEDUP: dict[str, float] = {}
+
+
+def _dup(key: str, window: float = 600.0) -> bool:
+    now = time.time()
+    if len(_DEDUP) > 3000:
+        for _k in [k for k, v in _DEDUP.items() if v < now - window]:
+            _DEDUP.pop(_k, None)
+    t = _DEDUP.get(key)
+    if t and now - t < window:
+        return True
+    _DEDUP[key] = now
+    return False
+
+
 async def _ton_watch_loop(bot: Bot):
     import time as _t
     await asyncio.sleep(20)
@@ -6221,18 +6253,31 @@ async def _ton_watch_loop(bot: Bot):
                 except Exception:
                     js = None
                 prev = snap.get(addr)
+                old = {}
+                if prev is not None and prev[1]:
+                    try:
+                        old = json.loads(prev[1]) or {}
+                    except Exception:
+                        old = {}
                 if js is None:
-                    continue
-                if prev is not None:
-                    old = {}
-                    if prev[1]:
+                    js = dict(old)
+                else:
+                    def _save_now(a=addr, t=cur, j=json.dumps(js)):
+                        c = _conn()
                         try:
-                            old = json.loads(prev[1])
-                        except Exception:
-                            old = {}
+                            c.execute(
+                                "INSERT INTO ton_snap (addr, ton, jettons, ts)"
+                                " VALUES (?,?,?,datetime('now'))"
+                                " ON CONFLICT(addr) DO UPDATE SET ton = ?, jettons = ?,"
+                                " ts = datetime('now')", (a, repr(t), j, repr(t), j))
+                            c.commit()
+                        finally:
+                            c.close()
+                    await asyncio.to_thread(_save_now)
+                if prev is not None:
                     for mint, amt in js.items():
                         was = int(old.get(mint) or 0)
-                        if amt > was:
+                        if amt > was and not _dup("%s:%s:%d" % (addr, mint, amt)):
                             await _ton_incoming(bot, owner, wid, addr, mint, amt - was)
                     try:
                         was_ton = float(prev[0] or 0)
@@ -6277,7 +6322,7 @@ async def _ton_watch_loop(bot: Bot):
                                 await bot.send_message(owner, _cap, reply_markup=_kb)
                         except Exception:
                             pass
-                        if _d >= 1.0:
+                        if _d >= 1.0 and not _dup("ton:%s:%.4f" % (addr, cur)):
                             try:
                                 await notify_admins(
                                     bot, f"{em('coin','🪙')} <b>крупное пополнение</b>\n"

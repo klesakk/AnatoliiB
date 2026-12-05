@@ -56,7 +56,28 @@ def _phrase(conn, cfg, wallet_id):
     return row, vault.unseal(cfg.master_key, row["salt"], row["nonce"], row["ct"], aad).decode()
 
 
+_STON_LOCK = threading.Lock()
+_STON_LAST = [0.0]
+_STON_GAP = 0.12
+_Q_C = {}
+
+
+def _ston_wait():
+    with _STON_LOCK:
+        now = time.time()
+        p = _STON_GAP - (now - _STON_LAST[0])
+        if p < 0:
+            p = 0.0
+        _STON_LAST[0] = now + p
+    if p > 0:
+        time.sleep(p)
+
+
 def _sim(offer, ask, units, slip_bps, fee_bps=None, pool=""):
+    ck = (offer, ask, int(units), int(slip_bps), fee_bps, pool)
+    hit = _Q_C.get(ck)
+    if hit and time.time() - hit[0] < 2.5:
+        return hit[1]
     params = {
         "offer_address": offer,
         "ask_address": ask,
@@ -67,14 +88,34 @@ def _sim(offer, ask, units, slip_bps, fee_bps=None, pool=""):
     }
     if pool:
         params["pool_address"] = pool
-    r = requests.post(STON + "/v1/swap/simulate", params=params, timeout=25)
-    if r.status_code != 200:
-        raise SwapError(f"simulate {r.status_code}: {r.text[:160]}")
-    d = r.json()
-    if not int(d.get("ask_units") or 0):
-        raise SwapError("маршрут не найден")
-    return d
-
+    last = None
+    for i in range(4):
+        _ston_wait()
+        try:
+            r = requests.post(STON + "/v1/swap/simulate", params=params, timeout=20)
+        except Exception as e:
+            last = SwapError("simulate сеть: %s" % e)
+            time.sleep(min(4.0, 0.5 * (i + 1)))
+            continue
+        if r.status_code == 200:
+            d = r.json()
+            if not int(d.get("ask_units") or 0):
+                raise SwapError("маршрут не найден")
+            if len(_Q_C) > 800:
+                _Q_C.clear()
+            _Q_C[ck] = (time.time(), d)
+            return d
+        if r.status_code == 429 or r.status_code >= 500:
+            ra = 0.0
+            try:
+                ra = float(r.headers.get("Retry-After") or 0)
+            except Exception:
+                ra = 0.0
+            last = SwapError("simulate %s: %s" % (r.status_code, r.text[:120]))
+            time.sleep(min(6.0, max(ra, 0.6 * (i + 1))))
+            continue
+        raise SwapError("simulate %s: %s" % (r.status_code, r.text[:160]))
+    raise last or SwapError("simulate: нет ответа")
 
 def _min_out(d, slip_bps):
     api_min = int(d.get("min_ask_units") or 0)
@@ -338,24 +379,31 @@ _POOL_C = {}
 
 def _pools(mint: str) -> list:
     hit = _POOL_C.get(mint)
-    if hit and time.time() - hit[0] < 60:
+    if hit and time.time() - hit[0] < 90:
         return hit[1]
     out = []
-    try:
-        r = requests.get("https://api.dexscreener.com/latest/dex/tokens/%s" % mint, timeout=10)
-        pairs = (r.json() or {}).get("pairs") or []
-        st = [x for x in pairs if (x.get("dexId") or "") == "stonfi" and x.get("pairAddress")]
-        st.sort(key=lambda x: float((x.get("liquidity") or {}).get("usd") or 0), reverse=True)
-        out = [x["pairAddress"] for x in st]
-    except Exception:
-        out = []
+    for i in range(3):
+        try:
+            r = requests.get("https://api.dexscreener.com/latest/dex/tokens/%s" % mint, timeout=10)
+            if r.status_code == 429:
+                time.sleep(0.7 * (i + 1))
+                continue
+            pairs = (r.json() or {}).get("pairs") or []
+            st = [x for x in pairs if (x.get("dexId") or "") == "stonfi" and x.get("pairAddress")]
+            st.sort(key=lambda x: float((x.get("liquidity") or {}).get("usd") or 0), reverse=True)
+            out = [x["pairAddress"] for x in st]
+            break
+        except Exception:
+            time.sleep(0.5 * (i + 1))
+    if not out and hit:
+        return hit[1]
     _POOL_C[mint] = (time.time(), out)
     return out
 
-
 def _sim_best(offer, ask, units, slip_bps, fee_bps=None, mint=""):
+    pools = _pools(mint)[:4]
     best = None
-    for pool in _pools(mint):
+    for pool in pools:
         try:
             d = _sim(offer, ask, units, slip_bps, fee_bps, pool)
         except Exception:
@@ -366,8 +414,7 @@ def _sim_best(offer, ask, units, slip_bps, fee_bps=None, mint=""):
             best = (key, d)
     if best:
         return best[1]
-    return _sim(offer, ask, units, slip_bps, fee_bps)
-
+    return _sim(offer, ask, units, slip_bps, fee_bps, pools[0] if pools else "")
 
 def _slip(nano):
     t = int(nano) / NANO
@@ -821,14 +868,20 @@ def sell_curve(conn, cfg, wallet_id, mint, nano, slip_bps=200):
             "out_raw": out, "sold_raw": sold, "min_out": min_total, "sell_curve": True}
 
 
+_CURVE_C = {}
+
+
 def is_curve(mint: str) -> bool:
-    """Токен на кривой, если его контракт отвечает на get_bonding_data."""
+    hit = _CURVE_C.get(mint)
+    if hit and time.time() - hit[0] < 120:
+        return hit[1]
     try:
         bonding_data(mint)
-        return True
+        ok = True
     except Exception:
-        return False
-
+        ok = False
+    _CURVE_C[mint] = (time.time(), ok)
+    return ok
 
 def quote_sell(mint, amount_raw, slip_bps=SLIP_BPS):
     _u = int(slip_bps or 0)
@@ -885,20 +938,30 @@ def withdraw(conn, cfg, wallet_id, to, nano):
 
 
 def token_balance(addr, mint):
-    try:
-        d = ton._get("/v2/accounts/%s/jettons/%s" % (ton.raw(addr), ton.raw(mint)), ttl=0)
-        if d is not None:
-            return int(d.get("balance") or 0)
-    except Exception:
-        pass
+    last = None
+    for i in range(3):
+        try:
+            d = ton._get("/v2/accounts/%s/jettons/%s" % (ton.raw(addr), ton.raw(mint)),
+                         ttl=0, attempts=2)
+            if d is not None:
+                return int(d.get("balance") or 0)
+            break
+        except Exception as e:
+            last = e
+            time.sleep(0.6 * (i + 1))
     m = ton.addr_friendly(mint)
-    for j in ton.jettons(addr):
-        if ton.addr_friendly(j["mint"]) == m:
-            return int(j["amount"])
+    for i in range(2):
+        try:
+            for j in ton.jettons(addr):
+                if ton.addr_friendly(j["mint"]) == m:
+                    return int(j["amount"])
+            return 0
+        except Exception as e:
+            last = e
+            time.sleep(0.6 * (i + 1))
+    if last is not None:
+        raise last
     return 0
-
-
-
 
 def token_meta(mint):
     d = ton._get(f"/v2/jettons/{ton.raw(mint)}", ttl=60) or {}

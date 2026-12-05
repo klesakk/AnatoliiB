@@ -43,7 +43,7 @@ def _wait():
 _CACHE: dict = {}
 
 
-def _get(path: str, params=None, attempts: int = 2, ttl: float = 0.0):
+def _get(path: str, params=None, attempts: int = 3, ttl: float = 0.0):
     ck = (path, repr(params))
     if ttl:
         hit = _CACHE.get(ck)
@@ -70,7 +70,15 @@ def _get(path: str, params=None, attempts: int = 2, ttl: float = 0.0):
             return d
         except Exception as e:
             last = e
-            time.sleep(0.25 * (1.4 ** i))
+            _msg = str(e)
+            _ra = 0.0
+            if "ra=" in _msg:
+                try:
+                    _ra = float(_msg.split("ra=")[1])
+                except Exception:
+                    _ra = 0.0
+            _base = 1.2 if "429" in _msg else 0.25 * (1.4 ** i)
+            time.sleep(min(6.0, max(_base * (i + 1), _ra)))
     if last is not None:
         raise last
     return None
@@ -364,7 +372,12 @@ def send_boc(boc: bytes) -> str:
             raise TonError(f"{r.status_code}: {r.text[:200]}")
         except Exception as e:
             last = e
-            time.sleep(0.25 * (i + 1))
+            _ra = 0.0
+            try:
+                _ra = float(r.headers.get("Retry-After") or 0)
+            except Exception:
+                _ra = 0.0
+            time.sleep(min(6.0, max(0.25 * (i + 1), _ra)))
     raise last
 
 
