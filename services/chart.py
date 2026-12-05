@@ -1,4 +1,5 @@
 import io
+import threading
 import os
 import time
 import requests
@@ -93,9 +94,16 @@ _MAP = {"1": ("minute", 1), "5": ("minute", 5), "15": ("minute", 15), "60": ("ho
 def _fetch(pool: str, tf: str = "15", limit: int = 80, net: str = "solana") -> list:
     unit, agg = _MAP.get(tf, ("minute", 15))
     try:
-        r = requests.get(BASE.format(net, pool, unit), params={"aggregate": agg, "limit": limit},
-                         headers={"Accept": "application/json"}, timeout=10)
-        if r.status_code != 200:
+        r = None
+        for _i in range(4):
+            _gwait()
+            r = requests.get(BASE.format(net, pool, unit), params={"aggregate": agg, "limit": limit},
+                             headers={"Accept": "application/json"}, timeout=10)
+            if r.status_code == 429:
+                time.sleep(1.0 * (_i + 1))
+                continue
+            break
+        if r is None or r.status_code != 200:
             return _ton_candles(pool, tf, limit) if net == "ton" else []
         rows = (((r.json() or {}).get("data") or {}).get("attributes") or {}).get("ohlcv_list") or []
         out = []
@@ -106,6 +114,19 @@ def _fetch(pool: str, tf: str = "15", limit: int = 80, net: str = "solana") -> l
     except Exception:
         return _ton_candles(pool, tf, limit) if net == "ton" else []
 
+_GL = threading.Lock()
+_GL_AT = 0.0
+
+
+def _gwait():
+    global _GL_AT
+    with _GL:
+        d = time.time() - _GL_AT
+        if d < 2.2:
+            time.sleep(2.2 - d)
+        _GL_AT = time.time()
+
+
 _CACHE = {}
 
 def candles(pool: str, tf: str = "15", limit: int = 80, net: str = "solana",
@@ -113,12 +134,12 @@ def candles(pool: str, tf: str = "15", limit: int = 80, net: str = "solana",
     import time as _t
     key = (net, pool, tf, limit)
     hit = _CACHE.get(key)
-    if hit and not fresh and _t.time() - hit[0] < 45:
+    if hit and not fresh and _t.time() - hit[0] < 120:
         return hit[1]
     data = _fetch(pool, tf, limit, net)
     if not data and net == "ton":
         data = _ton_candles(pool, tf, limit)
-    if data and len(data) < 40 and tf != "1":
+    if len(data) < 40 and tf != "1":
         _sub = {"5": "1", "15": "5", "60": "15", "240": "60", "D": "240"}.get(tf)
         _k = {"5": 5, "15": 3, "60": 4, "240": 4, "D": 6}.get(tf, 3)
         try:
@@ -126,6 +147,21 @@ def candles(pool: str, tf: str = "15", limit: int = 80, net: str = "solana",
                 _b = _fetch(pool, _sub, limit * _k, net)
                 if _b and len(_b) > len(data):
                     data = _agg(_b, _k)[-limit:]
+        except Exception:
+            pass
+    if len(data) > 6:
+        try:
+            _s = sorted(c["c"] for c in data)
+            _med = _s[len(_s) // 2]
+            if _med > 0:
+                data = [c for c in data if c["h"] <= _med * 6 and c["l"] >= _med / 6]
+        except Exception:
+            pass
+    if len(data) < 3 and net == "ton":
+        try:
+            _t2 = _ton_candles(pool, tf, limit)
+            if len(_t2) > len(data):
+                data = _t2
         except Exception:
             pass
     if not data and hit and hit[1]:
