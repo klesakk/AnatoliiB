@@ -430,6 +430,13 @@ def search(q: str, limit: int = 8, chain: str = "") -> list:
 
 def _snapshot_raw(mint: str) -> dict:
     try:
+        if is_ton(mint):
+            pr = (_fetch_ton(mint) or {}).get("pair") or {}
+            if not pr:
+                return {}
+            return {"price": _f(pr.get("priceUsd")),
+                    "liq": _f((pr.get("liquidity") or {}).get("usd")),
+                    "fdv": _f(pr.get("fdv"))}
         r = requests.get(DS.format(mint), timeout=6)
         if r.status_code != 200:
             return {}
