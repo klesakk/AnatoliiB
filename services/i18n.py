@@ -671,6 +671,7 @@ _WORDS["tr"].update({"конкурир":"rekabet","чуж":"başkasının","ло
 _EN2RU.update({"describe":"опиши","issue":"проблема","goes":"уходит","moderators":"модераторам","one":"один","tap":"тап","out":"выход","attach":"приложи","about":"по","trade":"сделке","message":"сообщением","stop":"стоп"})
 
 _EXTRA = {
+    "стр": {"en": "p.", "zh": "页", "es": "p.", "tr": "s."},
     "деплойер": {"en": "deployer", "zh": "部署者", "es": "desplegador", "tr": "dağıtıcı"},
     "деплойера": {"en": "deployer's", "zh": "部署者的", "es": "del desplegador", "tr": "dağıtıcının"},
     "кошелька-деплойера": {"en": "deployer wallet", "zh": "部署者钱包", "es": "cartera del desplegador", "tr": "dağıtıcı cüçdanı"},

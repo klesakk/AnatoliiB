@@ -1298,7 +1298,7 @@ async def screen_balance(bot: Bot, uid: int, chat_id: int):
         [Btn("Кошельки", "m:wal", "wal", "primary")],
         [Btn("Меню", "m:main", "home")]]))
 
-async def screen_positions(bot: Bot, uid: int, chat_id: int):
+async def screen_positions(bot: Bot, uid: int, chat_id: int, page: int = 0):
     def work():
         c = _conn()
         try:
@@ -1306,7 +1306,15 @@ async def screen_positions(bot: Bot, uid: int, chat_id: int):
         finally:
             c.close()
     rows = await asyncio.to_thread(work)
-    lines = [f"{em('pos','📊')} <b>Позиции</b> · {len(rows)}", DIV]
+    _total = len(rows)
+    _pages = max(1, (_total + 7) // 8)
+    if page < 0:
+        page = 0
+    if page >= _pages:
+        page = _pages - 1
+    part = rows[page * 8:(page + 1) * 8]
+    _pg = (" · стр. %d/%d" % (page + 1, _pages)) if _pages > 1 else ""
+    lines = [f"{em('pos','📊')} <b>Позиции</b> · {_total}{_pg}", DIV]
     if not rows:
         lines.append("<i>открытых позиций нет</i>")
         await render(bot, chat_id, uid, "\n".join(lines), kb_back())
@@ -1317,7 +1325,7 @@ async def screen_positions(bot: Bot, uid: int, chat_id: int):
     except Exception:
         _usd = 0.0
 
-    def _calc():
+    def _calc(_part):
         from concurrent.futures import ThreadPoolExecutor
 
         def one(p):
@@ -1354,13 +1362,13 @@ async def screen_positions(bot: Bot, uid: int, chat_id: int):
             return spent, "", 0.0
 
         with ThreadPoolExecutor(6) as ex:
-            return list(ex.map(one, rows[:8]))
+            return list(ex.map(one, _part))
 
     def _paint(vals):
-        out = [f"{em('pos','📊')} <b>Позиции</b> · {len(rows)}", DIV]
+        out = [f"{em('pos','📊')} <b>Позиции</b> · {_total}{_pg}", DIV]
         kb2 = []
         tsp = tval = 0.0
-        for p, (spent, pnl, dd) in zip(rows[:8], vals):
+        for p, (spent, pnl, dd) in zip(part, vals):
             if pnl:
                 tsp += spent
                 tval += spent * (1 + dd / 100)
@@ -1372,6 +1380,14 @@ async def screen_positions(bot: Bot, uid: int, chat_id: int):
             tp = (tval - tsp) / tsp * 100
             out.insert(2, "вложено <b>%s %s</b> · PnL <b>%+.1f%%</b>"
                        % (sol_str(tsp), _u, tp))
+        if _pages > 1:
+            _nav = []
+            if page > 0:
+                _nav.append(Btn("◀", "pospg:%d" % (page - 1), None, "primary"))
+            _nav.append(Btn("%d/%d" % (page + 1, _pages), "pospg:%d" % page, None, "primary"))
+            if page < _pages - 1:
+                _nav.append(Btn("▶", "pospg:%d" % (page + 1), None, "primary"))
+            kb2.append(_nav)
         kb2.append([Btn("Обновить", "m:pos", "set", "primary")])
         kb2.append([Btn("История", "m:hist", "hist", "primary")])
         kb2.append([Btn("Меню", "m:main", "home")])
@@ -1380,7 +1396,7 @@ async def screen_positions(bot: Bot, uid: int, chat_id: int):
     _tail = "\n\n<i>нажми на позицию, чтобы продать</i>"
     _vals = []
     _need = False
-    for p in rows[:8]:
+    for p in part:
         hit = _PNLC.get(p["id"])
         if hit and time.time() - hit[0] < 45:
             _vals.append(((p["spent_lamports"] or 0) / LAMPORTS, hit[1], hit[2]))
@@ -1388,18 +1404,26 @@ async def screen_positions(bot: Bot, uid: int, chat_id: int):
             _vals.append(((p["spent_lamports"] or 0) / LAMPORTS, "", 0.0))
             _need = True
 
+    if _need:
+        try:
+            _vals = await asyncio.to_thread(_calc, part)
+        except Exception:
+            pass
     _o, _k = _paint(_vals)
     await render(bot, chat_id, uid, "\n".join(_o) + _tail,
                  InlineKeyboardMarkup(inline_keyboard=_k))
-    if not _need:
-        return
+
+@dp.callback_query(F.data.startswith("pospg:"))
+async def cb_pospg(cb: CallbackQuery):
     try:
-        _vals = await asyncio.to_thread(_calc)
+        await cb.answer()
     except Exception:
-        return
-    _o, _k = _paint(_vals)
-    await render(bot, chat_id, uid, "\n".join(_o) + _tail,
-                 InlineKeyboardMarkup(inline_keyboard=_k))
+        pass
+    try:
+        n = int(cb.data.split(":", 1)[1] or 0)
+    except Exception:
+        n = 0
+    await screen_positions(cb.bot, cb.from_user.id, cb.message.chat.id, n)
 
 @dp.callback_query(F.data == "m:hist")
 async def cb_hist(cb: CallbackQuery):
