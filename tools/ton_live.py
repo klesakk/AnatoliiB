@@ -54,6 +54,15 @@ def main():
         except Exception:
             print("FAIL %.1fs" % (time.time() - t0))
             traceback.print_exc()
+    elif cmd == "buycurve":
+        nano = int(round(float(sys.argv[4]) * NANO))
+        t0 = time.time()
+        try:
+            r = TT.buy_curve(c, cfg, wid, mint, nano, 0)
+            print("OK %.1fs %s" % (time.time() - t0, r))
+        except Exception:
+            print("FAIL %.1fs" % (time.time() - t0))
+            traceback.print_exc()
     elif cmd == "sell":
         pct = int(sys.argv[4])
         slip = int(sys.argv[5]) if len(sys.argv) > 5 else 0

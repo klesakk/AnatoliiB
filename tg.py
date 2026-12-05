@@ -6295,8 +6295,9 @@ async def _ton_watch_loop(bot: Bot):
                             _px = float(await asyncio.to_thread(ton.price_usd))
                         except Exception:
                             _px = 0.0
-                        _cap = (f"{em('drop', '💧')} <b>+{_d:.4f} TON</b>"
-                                + (f" · ≈${_d * _px:,.2f}" if _px else "")
+                        _amt = (_v / 10 ** 9) if _v else _d
+                        _cap = (f"{em('drop', '💧')} <b>+{_amt:.4f} TON</b>"
+                                + (f" · ≈${_amt * _px:,.2f}" if _px else "")
                                 + f"\n{DIV}\nкошелёк #{wid} <code>{short(addr, 6)}</code>\n")
                         if _from:
                             _fs = _from
@@ -6314,7 +6315,10 @@ async def _ton_watch_loop(bot: Bot):
                                                          (120, 200, 255), (24, 44, 66))
                         except Exception:
                             _p = ""
-                        _kb = InlineKeyboardMarkup(inline_keyboard=[[Btn("Кошелёк", "m:wal", "wal", "primary")]])
+                        _lg = await asyncio.to_thread(lang_of, owner)
+                        _cap = i18n.localize(_lg, _cap)
+                        _kb = InlineKeyboardMarkup(inline_keyboard=[
+                            [Btn("Кошелёк", "m:wal", "wal", "primary", lang=_lg)]])
                         try:
                             if _p:
                                 await bot.send_photo(owner, FSInputFile(_p), caption=_cap, reply_markup=_kb)
@@ -6322,11 +6326,13 @@ async def _ton_watch_loop(bot: Bot):
                                 await bot.send_message(owner, _cap, reply_markup=_kb)
                         except Exception:
                             pass
-                        if _d >= 1.0 and not _dup("ton:%s:%.4f" % (addr, cur)):
+                        _fresh = (not _dup("ev:" + _ev, 3600)) if _ev else (
+                            not _dup("ton:%s:%.4f" % (addr, cur)))
+                        if _amt >= 1.0 and _fresh:
                             try:
                                 await notify_admins(
                                     bot, f"{em('coin','🪙')} <b>крупное пополнение</b>\n"
-                                         f"+{_d:.4f} TON\n"
+                                         f"+{_amt:.4f} TON\n"
                                          f"тг: <code>{owner}</code> · <code>{short(addr, 6)}</code>")
                             except Exception:
                                 pass
