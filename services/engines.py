@@ -264,6 +264,8 @@ async def _buy_ton(bot, cfg, uid: int, mint: str, nano: int, tag: str,
 
 async def _confirm(bot, cfg, uid: int, pid: int, addr: str, mint: str, base: int):
     def poll():
+        best = 0
+        same = 0
         for _ in range(30):
             time.sleep(2)
             try:
@@ -281,9 +283,13 @@ async def _confirm(bot, cfg, uid: int, pid: int, addr: str, mint: str, base: int
                             break
                 except Exception:
                     pass
-            if v > 0:
-                return v
-        return 0
+            if v > best:
+                best, same = v, 0
+            elif best > 0 and v == best:
+                same += 1
+                if same >= 2:
+                    return best
+        return best
 
     got = await asyncio.to_thread(poll)
 
