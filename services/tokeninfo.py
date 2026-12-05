@@ -397,18 +397,12 @@ def _gt(q: str, net: str) -> list:
     if hit and _t.time() - hit[0] < 20:
         return hit[1]
     data = []
-    for i in range(2):
-        try:
-            r = requests.get(GT_SEARCH.format(quote(q), net), headers=GTH, timeout=3)
-            if r.status_code == 429:
-                time.sleep(0.35 * (i + 1))
-                continue
-            if r.status_code != 200:
-                break
+    try:
+        r = requests.get(GT_SEARCH.format(quote(q), net), headers=GTH, timeout=1.5)
+        if r.status_code == 200:
             data = (r.json() or {}).get("data") or []
-            break
-        except Exception:
-            break
+    except Exception:
+        data = []
     if data:
         if len(_GS) > 300:
             _GS.clear()
