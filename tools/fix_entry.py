@@ -1,46 +1,34 @@
-"""Пересчёт entry_price у позиций с объёмом. Без --apply ничего не пишет."""
-import os
-import sys
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
+import sys, os
+sys.path.insert(0, "/opt/pumprdr")
+os.chdir("/opt/pumprdr")
 import config, db
 import services.ton_trading as TT
 import services.positions as Pos
-
+IDS = [32, 33, 34, 38, 39, 40, 61, 62, 63, 64, 65, 66]
 cfg = config.load()
-APPLY = "--apply" in sys.argv
 c = db.connect(cfg.db_path)
-rows = c.execute(
-    "SELECT id, mint, amount_raw, spent_lamports, token_decimals, entry_price"
-    " FROM positions WHERE CAST(amount_raw AS INTEGER) > 0 ORDER BY id"
-).fetchall()
-print("к проверке:", len(rows))
-bad = same = fixed = 0
-for r in rows:
-    dec = r["token_decimals"]
-    if dec is None:
-        try:
-            dec = int(TT.token_meta(r["mint"]).get("decimals") or 9)
-        except Exception:
-            dec = 9
-    ep = Pos.entry_price(r["spent_lamports"], r["amount_raw"], dec)
-    if ep is None:
-        bad += 1
-        print(f"#{r['id']} нет данных: amount_raw={r['amount_raw']!r} spent={r['spent_lamports']!r}")
+for pid in IDS:
+    r = c.execute("select p.id, p.mint, p.amount_raw, p.spent_lamports, w.address from positions p"
+                  " join wallets w on w.id = p.wallet_id where p.id = ?", (pid,)).fetchone()
+    if not r:
+        print(pid, "no row")
         continue
-    old = float(r["entry_price"] or 0)
-    if old and abs(old - ep) <= ep * 1e-9:
-        same += 1
-        print(f"#{r['id']} без изменений {ep:.12g} (dec={dec})")
+    amt = int(r["amount_raw"] or 0)
+    spent = int(r["spent_lamports"] or 0)
+    if amt <= 0 or spent <= 0:
+        print(pid, "skip", amt, spent)
         continue
-    fixed += 1
-    print(f"#{r['id']} {r['entry_price']!r} -> {ep:.12g} (dec={dec})")
-    if APPLY:
-        c.execute("UPDATE positions SET entry_price = ?, token_decimals = ?,"
-                  " peak_price = NULL WHERE id = ?", (ep, dec, r["id"]))
-if APPLY:
-    c.commit()
-print(f"к правке: {fixed} · без изменений: {same} · без данных: {bad}"
-      f" · режим: {'запись' if APPLY else 'сухой прогон'}")
-c.close()
+    try:
+        dec = int(TT.token_meta(r["mint"]).get("decimals") or 9)
+    except Exception:
+        dec = 9
+    ep = Pos.entry_price(spent, amt, dec)
+    try:
+        base = max(0, TT.token_balance(r["address"], r["mint"]) - amt)
+    except Exception:
+        base = 0
+    c.execute("update positions set entry_price = ?, token_decimals = ?, base_bal = ? where id = ?",
+              (ep, dec, base, pid))
+    print(pid, "entry", ep, "base", base)
+c.commit()
+print("done")

@@ -3741,7 +3741,7 @@ async def st_search(m: Message, state: FSMContext):
         txt = (f"{em('logo', '💎')} <b>{esc(r['symbol'])}</b> · {esc(r['name'])}\n"
                f"💧 LP <b>${TI.compact(r['liq'])}</b> · FDV <b>${TI.compact(r['fdv'])}</b>\n"
                f"📊 1ч {s1:+.1f}% · 6ч {s6:+.1f}% · 24ч {s24:+.1f}%\n"
-               f"💰 <b>{r['price']}$</b>")
+               f"💰 <b>${TI.price(r['price'])}</b>")
         kb1 = InlineKeyboardMarkup(inline_keyboard=[[
             Btn("Открыть", f"res:{r['mint']}", "coin", "primary"),
             Btn("График", None, "chart", "primary", url)]])
@@ -3759,10 +3759,19 @@ async def st_search(m: Message, state: FSMContext):
 
 @dp.callback_query(F.data.startswith("res:"))
 async def cb_res(cb: CallbackQuery):
-    await cb.answer()
-    await render(cb.bot, cb.from_user.id, cb.message.chat.id,
+    try:
+        await cb.answer()
+    except Exception:
+        pass
+    chat_id = cb.from_user.id
+    try:
+        if cb.message and cb.message.chat:
+            chat_id = cb.message.chat.id
+    except Exception:
+        pass
+    await render(cb.bot, cb.from_user.id, chat_id,
                  f"{em('hist', '⏳')} <b>Загружаю карточку</b> …", kb_cancel())
-    await show_card(cb.bot, cb.from_user.id, cb.message.chat.id, cb.data[4:])
+    await show_card(cb.bot, cb.from_user.id, chat_id, cb.data[4:])
 
 @dp.callback_query(F.data == "card:sell")
 async def cb_card_sell(cb: CallbackQuery, state: FSMContext):
@@ -6663,7 +6672,7 @@ async def inl_search(q: InlineQuery):
     if len(text) < 2:
         await q.answer([], cache_time=10)
         return
-    rows = await asyncio.to_thread(TI.search, text, 8, "")
+    rows = await asyncio.to_thread(TI.search, text, 8, chain_of(q.from_user.id))
     res = []
     for r in rows:
         sign = "+" if r["chg24"] >= 0 else ""
@@ -6673,7 +6682,7 @@ async def inl_search(q: InlineQuery):
         body = (f"{em('logo', '💎')} <b>{r['symbol']}</b> · {esc(r['name'])}\n"
                 f"💧 LP <b>${TI.compact(r['liq'])}</b> · FDV <b>${TI.compact(r['fdv'])}</b>\n"
                 f"📊 24ч {sign}{r['chg24']:.1f}%\n"
-                f"💰 <b>{r['price']}$</b>\n"
+                f"💰 <b>${TI.price(r['price'])}</b>\n<code>{r['mint']}</code>\n"
                 f"<a href=\"{TI.chart_url(r['mint'], r['pair'])}\">график</a>")
         res.append(InlineQueryResultArticle(
             id=r["mint"],

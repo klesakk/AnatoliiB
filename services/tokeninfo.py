@@ -373,6 +373,14 @@ def _search_ds(q: str, limit: int = 8, chain: str = "") -> list:
         }
     rows = list(out.values())
     rows.sort(key=lambda x: (_rank(x, q), -x["liq"]))
+    try:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(6) as ex:
+            _ics = list(ex.map(lambda x: _icon(x["mint"]), rows))
+        for x, _ic in zip(rows, _ics):
+            x["icon"] = _ic
+    except Exception:
+        pass
     return rows[:limit]
 
 
@@ -389,11 +397,11 @@ def _gt(q: str, net: str) -> list:
     if hit and _t.time() - hit[0] < 20:
         return hit[1]
     data = []
-    for i in range(3):
+    for i in range(2):
         try:
-            r = requests.get(GT_SEARCH.format(quote(q), net), headers=GTH, timeout=6)
+            r = requests.get(GT_SEARCH.format(quote(q), net), headers=GTH, timeout=3)
             if r.status_code == 429:
-                time.sleep(0.7 * (i + 1))
+                time.sleep(0.35 * (i + 1))
                 continue
             if r.status_code != 200:
                 break
@@ -408,7 +416,22 @@ def _gt(q: str, net: str) -> list:
     return data
 
 
+_SR: dict = {}
+
+
 def search(q: str, limit: int = 8, chain: str = "") -> list:
+    key = ((q or "").strip().lower(), chain, limit)
+    hit = _SR.get(key)
+    if hit and _t.time() - hit[0] < 15:
+        return hit[1]
+    r = _search(q, limit, chain)
+    if len(_SR) > 300:
+        _SR.clear()
+    _SR[key] = (_t.time(), r)
+    return r
+
+
+def _search(q: str, limit: int = 8, chain: str = "") -> list:
     q = (q or "").strip()
     if not q:
         return []
@@ -446,7 +469,7 @@ def search(q: str, limit: int = 8, chain: str = "") -> list:
                 "chg24": _f((at.get("price_change_percentage") or {}).get("h24")),
                 "chg1": _f((at.get("price_change_percentage") or {}).get("h1")),
                 "chg6": _f((at.get("price_change_percentage") or {}).get("h6")),
-                "icon": _icon(mint),
+                "icon": "",
                 "pair": _pr,
             }
     if not out:
@@ -470,6 +493,14 @@ def search(q: str, limit: int = 8, chain: str = "") -> list:
     if not rows:
         rows = list(out.values())
     rows.sort(key=lambda x: (_rank(x, q), -x["liq"]))
+    try:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(6) as ex:
+            _ics = list(ex.map(lambda x: _icon(x["mint"]), rows))
+        for x, _ic in zip(rows, _ics):
+            x["icon"] = _ic
+    except Exception:
+        pass
     return rows[:limit]
 
 def _snap_ton(addr: str) -> dict:
@@ -688,7 +719,7 @@ def _dsm(mint: str) -> dict:
         return hit[1]
     d = {"liq": 0.0, "fdv": 0.0, "vol": 0.0, "price": "?", "chg24": 0.0, "icon": ""}
     try:
-        r = requests.get("https://api.dexscreener.com/latest/dex/tokens/" + mint, timeout=4)
+        r = requests.get("https://api.dexscreener.com/latest/dex/tokens/" + mint, timeout=2.5)
         if r.status_code == 200:
             best = None
             for p in ((r.json() or {}).get("pairs") or []):
