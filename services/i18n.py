@@ -2570,3 +2570,8 @@ _B.sort(key=lambda x: -x[0])
 _EXTRA_PAT = re.compile("|".join(_p for _, _p in _B), re.I)
 
 _EXTRA.update({"часть": {"en": "part", "zh": "部分", "es": "parte", "tr": "kısım"}, "прошла": {"en": "passed", "zh": "通过", "es": "pasó", "tr": "geçti"}, "подтвердилась": {"en": "confirmed", "zh": "确认", "es": "confirmada", "tr": "onaylandı"}, "отправка": {"en": "sending", "zh": "发送", "es": "envío", "tr": "gönderim"}, "кривая": {"en": "curve", "zh": "曲线", "es": "curva", "tr": "eğri"}})
+
+if isinstance(_EXTRA, dict):
+    _EXTRA['лимитера'] = 1
+else:
+    _EXTRA.add('лимитера')

@@ -1326,24 +1326,21 @@ async def screen_positions(bot: Bot, uid: int, chat_id: int):
             if hit and time.time() - hit[0] < 45:
                 return spent, hit[1], hit[2]
             try:
-                cur = 0.0
+                cur_ton = 0.0
                 try:
-                    snap = TI.snapshot(p["mint"])
-                    cur = snap.get("price") or 0
+                    cur_ton = Pos.current_price_ton(p)
                 except Exception:
-                    cur = 0.0
-                if not cur:
+                    cur_ton = 0.0
+                if not cur_ton and _usd:
                     try:
-                        _pt = Pos.current_price_ton(p)
+                        cur = TI.snapshot(p["mint"]).get("price") or 0
                     except Exception:
-                        _pt = 0.0
-                    if _pt > 0 and _usd:
-                        cur = _pt * _usd
+                        cur = 0.0
+                    cur_ton = (cur / _usd) if cur else 0.0
                 ent = float(p["entry_price"] or 0)
                 if not ent:
                     ent = Pos.entry_price(p["spent_lamports"], p["amount_raw"],
                                           p["token_decimals"] or 9) or 0
-                cur_ton = (cur / _usd) if _usd else 0
                 if cur_ton and ent:
                     dd = (cur_ton - ent) / ent * 100
                     pnl = " %s%.0f%%" % ("+" if dd >= 0 else "", dd)
@@ -5864,6 +5861,8 @@ async def monitor(bot: Bot):
             if rows:
                 rpc = solana_client.connect(cfg.rpc_url)
                 for r in rows:
+                    if r.get("chain") == "ton":
+                        continue
                     try:
                         pnl = await asyncio.to_thread(Pos.pnl_pct, rpc, r)
                     except Exception:

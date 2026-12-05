@@ -290,10 +290,7 @@ def _send_v5(phrase, to_addr, value, payload, tk=False, reserve=TON_RESERVE, hav
                 if uninit:
                     sq = 0
                 else:
-                    try:
-                        sq = ton.seqno(me, fresh=True)
-                    except Exception:
-                        sq = ton.seqno(me, fresh=False)
+                    sq = _seqno_fast(me)
                 if sq <= 0 and not uninit:
                     for _q in range(4):
                         time.sleep(0.6)
@@ -378,10 +375,7 @@ def _send(phrase, index, to_addr, value, payload, version="v4r2", reserve=TON_RE
     with lk:
         for _t in range(3):
             try:
-                try:
-                    sq = ton.seqno(me, fresh=True)
-                except Exception:
-                    sq = ton.seqno(me, fresh=False)
+                sq = _seqno_fast(me)
                 for _q in range(4):
                     if sq > 0 or have <= 0:
                         break
@@ -667,6 +661,12 @@ def presale_of(mint: str) -> str:
     hit = _PRESALE.get(mint)
     if hit and time.time() - hit[0] < 900:
         return hit[1]
+    try:
+        bonding_data(mint)
+        _PRESALE[mint] = (time.time(), mint)
+        return mint
+    except Exception:
+        pass
     out = ""
     cand = []
     try:
@@ -892,6 +892,17 @@ def run_get(addr: str, method: str, tries: int = 3):
             last = e
             _lite_reset()
     raise SwapError("liteserver: %s" % last)
+
+
+def _seqno_fast(me: str) -> int:
+    """seqno через liteserver: без HTTP, лимитера и 429."""
+    try:
+        st = _nums(run_get(me, "seqno", tries=1))
+        if st:
+            return int(st[0])
+    except Exception:
+        pass
+    return ton.seqno(me, fresh=True)
 
 
 _BD = {}

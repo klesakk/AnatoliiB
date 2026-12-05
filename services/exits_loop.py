@@ -14,7 +14,7 @@ def _open(conn):
     return conn.execute(
         """SELECT p.id, p.mint, p.amount_raw, p.spent_lamports, p.wallet_id,
                   w.client_id, c.telegram_id, p.token_decimals,
-                  l.stop_loss_pct AS sl, l.take_profit_pct AS tp
+                  l.stop_loss_pct AS sl, l.take_profit_pct AS tp, l.trail_pct AS tr
            FROM positions p
            JOIN wallets w ON w.id = p.wallet_id
            JOIN clients c ON c.id = w.client_id
@@ -39,6 +39,7 @@ def _once(cfg):
     try:
         for r in _open(conn):
             sl, tp = float(r["sl"] or 0), float(r["tp"] or 0)
+            why_trail = False
             amount = int(r["amount_raw"] or 0)
             if amount <= 0:
                 continue
@@ -56,17 +57,29 @@ def _once(cfg):
                 x, y, tax = d[1], d[3], int(d[5]) * 10
                 if x <= 0 or y <= 0:
                     continue
+                px = 0.0
                 try:
                     _dec = int(r["token_decimals"] or 9)
-                    Pos.record_price(conn, r["mint"], (x / y) * (10 ** _dec) / 1e9)
+                    px = (x / y) * (10 ** _dec) / 1e9
+                    Pos.record_price(conn, r["mint"], px)
                     conn.commit()
                 except Exception:
-                    pass
+                    px = 0.0
                 gross = x * amount // (y + amount)
                 net = gross * (BPS - tax) // BPS
-            if sl <= 0 and tp <= 0:
+                tr = float(r["tr"] or 0)
+                if tr > 0 and px > 0:
+                    peak = float(r["peak_price"] or 0)
+                    if px > peak:
+                        peak = px
+                        conn.execute("UPDATE positions SET peak_price = ? WHERE id = ?",
+                                     (peak, r["id"]))
+                        conn.commit()
+                    if peak > 0 and px <= peak * (1 - tr / 100):
+                        why_trail = True
+            if sl <= 0 and tp <= 0 and not why_trail:
                 continue
-            why = _why(int(r["spent_lamports"] or 0), gross, sl, tp)
+            why = "trail" if why_trail else _why(int(r["spent_lamports"] or 0), gross, sl, tp)
             if not why:
                 continue
             try:
@@ -89,8 +102,8 @@ async def manage_loop(bot, cfg):
                 try:
                     await bot.send_message(
                         uid,
-                        ("🛑 стоп" if why == "stop" else "🎯 тейк")
-                        + f" по <code>{mint[:10]}…</code>\nвыход ≈ {net / 1e9:.6f} TON")
+                        ("🛑 стоп" if why == "stop" else ("\u0442\u0440\u0435\u0439\u043b" if why == "trail" else "🎯 тейк")
+                        ) + f" по <code>{mint[:10]}…</code>\nвыход ≈ {net / 1e9:.6f} TON")
                 except Exception:
                     pass
         except Exception as e:
