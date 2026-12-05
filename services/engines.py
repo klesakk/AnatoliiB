@@ -128,10 +128,12 @@ def _one_kb(label: str, data: str):
 
 
 def _hit_kb(mint: str, pid: int):
-    from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
+    from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton, CopyTextButton
     rows = [[InlineKeyboardButton(text="📈 график",
                                   url="https://dexscreener.com/ton/%s" % mint),
-             InlineKeyboardButton(text="🃏 карточка", callback_data="res:%s" % mint)]]
+             InlineKeyboardButton(text="🃏 карточка", callback_data="res:%s" % mint)],
+            [InlineKeyboardButton(text="📋 адрес",
+                                  copy_text=CopyTextButton(text=mint))]]
     if pid:
         rows.append([InlineKeyboardButton(text="📊 позиция", callback_data="pr:%d" % pid)])
     return InlineKeyboardMarkup(inline_keyboard=rows)

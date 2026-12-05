@@ -229,13 +229,17 @@ def em(key: str, fallback: str) -> str:
 def strip_emoji(text: str) -> str:
     return re.sub(r"</?tg-emoji[^>]*>", "", text)
 
-def Btn(text, data=None, icon=None, style=None, url=None, sw=None, lang=None):
+def Btn(text, data=None, icon=None, style=None, url=None, sw=None, lang=None,
+        cp=None):
+    from aiogram.types import CopyTextButton
     text = i18n.localize(lang or CUR["v"], text)
     base = {"text": text}
     if url:
         base["url"] = url
     elif sw is not None:
         base["switch_inline_query_current_chat"] = sw
+    elif cp is not None:
+        base["copy_text"] = CopyTextButton(text=str(cp))
     else:
         base["callback_data"] = data
     full = dict(base)
@@ -1307,10 +1311,7 @@ async def screen_positions(bot: Bot, uid: int, chat_id: int):
         lines.append("<i>открытых позиций нет</i>")
         await render(bot, chat_id, uid, "\n".join(lines), kb_back())
         return
-    kb = []
-    tsp = tval = 0.0
     _u = unit_of(chain_of(uid))
-
     try:
         _usd = float(await asyncio.to_thread(ton.price_usd)) or 0.0
     except Exception:
@@ -1321,6 +1322,9 @@ async def screen_positions(bot: Bot, uid: int, chat_id: int):
 
         def one(p):
             spent = (p["spent_lamports"] or 0) / LAMPORTS
+            hit = _PNLC.get(p["id"])
+            if hit and time.time() - hit[0] < 45:
+                return spent, hit[1], hit[2]
             try:
                 cur = 0.0
                 try:
@@ -1342,7 +1346,9 @@ async def screen_positions(bot: Bot, uid: int, chat_id: int):
                 cur_ton = (cur / _usd) if _usd else 0
                 if cur_ton and ent:
                     dd = (cur_ton - ent) / ent * 100
-                    return spent, f" {'+' if dd >= 0 else ''}{dd:.0f}%", dd
+                    pnl = " %s%.0f%%" % ("+" if dd >= 0 else "", dd)
+                    _PNLC[p["id"]] = (time.time(), pnl, dd)
+                    return spent, pnl, dd
             except Exception:
                 pass
             return spent, "", 0.0
@@ -1350,22 +1356,50 @@ async def screen_positions(bot: Bot, uid: int, chat_id: int):
         with ThreadPoolExecutor(6) as ex:
             return list(ex.map(one, rows[:8]))
 
-    for p, (spent, pnl, dd) in zip(rows[:8], await asyncio.to_thread(_calc)):
-        if pnl:
-            tsp += spent
-            tval += spent * (1 + dd / 100)
-        _dlt = spent * dd / 100
-        _dt = (f" · {'+' if _dlt >= 0 else '−'}{sol_str(abs(_dlt))}") if pnl else ""
-        kb.append([Btn(f"#{p['id']} {short(p['mint'], 4)} · {pnl or '—'}{_dt}",
-                       f"p:{p['id']}", "coin", "primary")])
-    if tsp:
-        tp = (tval - tsp) / tsp * 100
-        lines.insert(2, f"вложено <b>{sol_str(tsp)} {unit_of(chain_of(uid))}</b> · PnL <b>{tp:+.1f}%</b>")
-    kb.append([Btn("Обновить", "m:pos", "set", "primary")])
-    kb.append([Btn("История", "m:hist", "hist", "primary")])
-    kb.append([Btn("Меню", "m:main", "home")])
-    await render(bot, chat_id, uid, "\n".join(lines) + "\n\n<i>нажми на позицию, чтобы продать</i>",
-                 InlineKeyboardMarkup(inline_keyboard=kb))
+    def _paint(vals):
+        out = [f"{em('pos','📊')} <b>Позиции</b> · {len(rows)}", DIV]
+        kb2 = []
+        tsp = tval = 0.0
+        for p, (spent, pnl, dd) in zip(rows[:8], vals):
+            if pnl:
+                tsp += spent
+                tval += spent * (1 + dd / 100)
+            _dlt = spent * dd / 100
+            _dt = (" · %s%s" % ("+" if _dlt >= 0 else "−", sol_str(abs(_dlt)))) if pnl else ""
+            kb2.append([Btn("#%d %s · %s%s" % (p["id"], short(p["mint"], 4), pnl or "—", _dt),
+                            "p:%d" % p["id"], "coin", "primary")])
+        if tsp:
+            tp = (tval - tsp) / tsp * 100
+            out.insert(2, "вложено <b>%s %s</b> · PnL <b>%+.1f%%</b>"
+                       % (sol_str(tsp), _u, tp))
+        kb2.append([Btn("Обновить", "m:pos", "set", "primary")])
+        kb2.append([Btn("История", "m:hist", "hist", "primary")])
+        kb2.append([Btn("Меню", "m:main", "home")])
+        return out, kb2
+
+    _tail = "\n\n<i>нажми на позицию, чтобы продать</i>"
+    _vals = []
+    _need = False
+    for p in rows[:8]:
+        hit = _PNLC.get(p["id"])
+        if hit and time.time() - hit[0] < 45:
+            _vals.append(((p["spent_lamports"] or 0) / LAMPORTS, hit[1], hit[2]))
+        else:
+            _vals.append(((p["spent_lamports"] or 0) / LAMPORTS, "", 0.0))
+            _need = True
+
+    _o, _k = _paint(_vals)
+    await render(bot, chat_id, uid, "\n".join(_o) + _tail,
+                 InlineKeyboardMarkup(inline_keyboard=_k))
+    if not _need:
+        return
+    try:
+        _vals = await asyncio.to_thread(_calc)
+    except Exception:
+        return
+    _o, _k = _paint(_vals)
+    await render(bot, chat_id, uid, "\n".join(_o) + _tail,
+                 InlineKeyboardMarkup(inline_keyboard=_k))
 
 @dp.callback_query(F.data == "m:hist")
 async def cb_hist(cb: CallbackQuery):
@@ -3584,17 +3618,23 @@ async def show_card(bot: Bot, uid: int, chat_id: int, mint: str):
         c = _conn()
         try:
             cl = ensure_client(c, uid)
-            return Wt.fav_has(c, cl["id"], mint), int(_limits(c, cl["id"]).get("slippage_bps") or 800)
+            _r = c.execute("SELECT id FROM positions WHERE status = 'open' AND mint = ?"
+                           " AND wallet_id IN (SELECT id FROM wallets WHERE client_id = ?)"
+                           " ORDER BY id DESC LIMIT 1", (mint, cl["id"])).fetchone()
+            return (Wt.fav_has(c, cl["id"], mint),
+                    int(_limits(c, cl["id"]).get("slippage_bps") or 800),
+                    int(_r[0]) if _r else 0)
         finally:
             c.close()
-    is_fav, slip_bps = await asyncio.to_thread(_w)
+    is_fav, slip_bps, _opid = await asyncio.to_thread(_w)
     tf = STATE_DATA.get(uid, {}).get("tf", "15")
     rows = [[Btn("Купить", "card:buy", "buy", "success"), Btn("Продать", "card:sell", "sell", "danger")],
             [Btn("★" if is_fav else "☆", f"fav:{mint}", "fav", "danger" if is_fav else "primary"),
              Btn("Сигнал", f"alr:{mint}", "bell", "primary"),
              Btn("Лимит", f"ord:{mint}", "set", "primary")],
             [Btn(f"Слип {slip_bps / 100:g}%", f"cslip:{mint}", "bolt", "primary"),
-             Btn("Адрес", f"addr:{mint}", "logo", "primary"),
+             Btn("Адрес", None, "logo", "primary",
+                 None, None, None, mint),
              Btn("ИИ", f"ai:{mint}", "emoji", "primary")],
             [Btn("1м" if tf != "1" else "•1м", "chart:1", "hist", "success" if tf == "1" else "primary"),
              Btn("5м" if tf != "5" else "•5м", "chart:5", "hist", "success" if tf == "5" else "primary"),
@@ -3608,6 +3648,9 @@ async def show_card(bot: Bot, uid: int, chat_id: int, mint: str):
                  f"https://t.me/share/url?url={TI.chart_url(mint, info.get('pair'))}")],
             [Btn("Меню", "m:main", "home")]]
     tf = STATE_DATA.get(uid, {}).get("tf", "15")
+    if _opid:
+        rows.insert(0, [Btn("К позиции #%d" % _opid,
+                            "pr:%d" % _opid, "back", "primary")])
     if _soon:
         rows.insert(0, [Btn("⏳ " + chain_label(_pair0.get("chainId")) + " · скоро", "soon:x", "rocket", "primary")])
     chart = ""
@@ -4451,6 +4494,7 @@ async def st_model_photo(m: Message, state: FSMContext):
     except Exception as e:
         await m.reply(f"не вышло: {e}")
 _METRICS: dict = {}
+_PNLC: dict = {}
 _CHART: dict = {}
 _CLOSES: dict = {}
 _OHLC: dict = {}
@@ -4725,7 +4769,13 @@ async def ton_pos_card(uid: int, pid: int, sig: str = "", fresh: bool = False):
             _METRICS.pop(_k, None)
         _CHART.pop(pid, None)
         _CHART_AT.pop(pid, None)
-    m = await pos_metrics(uid, pid)
+    _mk = "%d:15" % pid
+    _hitm = _METRICS.get(_mk)
+    if _hitm and time.time() - _hitm[0] < 90:
+        m = _hitm[1]
+        asyncio.create_task(pos_metrics(uid, pid))
+    else:
+        m = await pos_metrics(uid, pid)
     if not m:
         return "", "позиция не найдена", kb_back()
     cap = pos_caption(m)
@@ -4752,9 +4802,11 @@ async def ton_pos_card(uid: int, pid: int, sig: str = "", fresh: bool = False):
         cap += "\n<i>авто выкл</i>"
     path = ""
     hit = _CHART.get(pid)
-    if hit and time.time() - _CHART_AT.get(pid, 0) < 12:
+    _stale = False
+    if hit:
         path = hit
-    elif len(m["ohlc"] or []) >= 2:
+        _stale = time.time() - _CHART_AT.get(pid, 0) >= 12
+    if not path and len(m["ohlc"] or []) >= 2:
         rng_pct = 0.0
         if m["hi24"] > m["lo24"]:
             rng_pct = max(0.0, min(100.0, (m["px"] - m["lo24"]) / (m["hi24"] - m["lo24"]) * 100))
@@ -4771,8 +4823,9 @@ async def ton_pos_card(uid: int, pid: int, sig: str = "", fresh: bool = False):
         except Exception:
             path = ""
     if path:
-        _CHART[pid] = path
-        _CHART_AT[pid] = time.time()
+        if not _stale:
+            _CHART[pid] = path
+            _CHART_AT[pid] = time.time()
     else:
         path = _CHART.get(pid) or ""
     kb = InlineKeyboardMarkup(inline_keyboard=[
@@ -4784,6 +4837,12 @@ async def ton_pos_card(uid: int, pid: int, sig: str = "", fresh: bool = False):
          Btn("Лимиты", "m:lim", "shield", "primary")],
         [Btn("Обновить", f"pr:{pid}", "bolt", "primary")],
         [Btn("Меню", "m:main", "home", "primary")]])
+    if m.get("mint"):
+        _kr = list(kb.inline_keyboard)
+        _kr.insert(len(_kr) - 1,
+                   [Btn("Адрес", None, "logo", "primary",
+                        None, None, None, m["mint"])])
+        kb = InlineKeyboardMarkup(inline_keyboard=_kr)
     asyncio.create_task(_warm(pid))
     return path, cap, kb
 @dp.callback_query(F.data.startswith("ad:"))
