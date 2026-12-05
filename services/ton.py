@@ -289,8 +289,8 @@ def balance(addr: str) -> float:
     d = _get(f"/v2/accounts/{raw(addr)}", ttl=8)
     return int(d["balance"]) / NANO if d else 0.0
 
-def jettons(addr: str) -> list:
-    d = _get(f"/v2/accounts/{raw(addr)}/jettons", ttl=4)
+def jettons(addr: str, limit: int = 100) -> list:
+    d = _get(f"/v2/accounts/{raw(addr)}/jettons", {"limit": int(limit)}, ttl=4)
     out = []
     for b in (d or {}).get("balances", []):
         if int(b.get("balance") or 0) <= 0:
