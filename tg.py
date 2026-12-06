@@ -4677,7 +4677,7 @@ async def pos_metrics(uid: int, pid: int, tf: str = "15"):
             else:
                 try:
                     data = (await asyncio.wait_for(
-                        asyncio.to_thread(CH.candles, pool, tf, 90, "ton"), 2.5)) if pool else []
+                        asyncio.to_thread(CH.candles, pool, tf, 90, "ton"), 6.0)) if pool else []
                 except Exception:
                     data = []
                 if len(_s0) > len(data):
@@ -5021,7 +5021,7 @@ async def _warm(pid: int, tf: str = "15"):
         pool = m["ex"].get("pair") or await asyncio.to_thread(CH.resolve, m["mint"], "ton")
         try:
             data = (await asyncio.wait_for(
-                asyncio.to_thread(CH.candles, pool, tf, 90, "ton"), 2.5)) if pool else []
+                asyncio.to_thread(CH.candles, pool, tf, 90, "ton"), 6.0)) if pool else []
         except Exception:
             data = []
         if len(data) < 20:
@@ -5103,7 +5103,7 @@ async def cb_pos_chart(cb: CallbackQuery):
                 if pool:
                     try:
                         _g = await asyncio.wait_for(
-                            asyncio.to_thread(CH.candles, pool, tf, 90, "ton"), 1.5)
+                            asyncio.to_thread(CH.candles, pool, tf, 90, "ton"), 8.0)
                     except Exception:
                         _g = []
                     if len(_g) > len(data):

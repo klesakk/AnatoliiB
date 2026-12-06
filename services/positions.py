@@ -166,7 +166,8 @@ def candles_from_samples(conn, mint: str, tf_min: int, limit: int = 90) -> list:
             cur[1] = max(cur[1], px)
             cur[2] = min(cur[2], px)
             cur[3] = px
-    return [{"o": v[0], "h": v[1], "l": v[2], "c": v[3]} for _, v in sorted(buckets.items())]
+    return [{"t": k, "o": v[0], "h": v[1], "l": v[2], "c": v[3]}
+            for k, v in sorted(buckets.items())]
 
 
 def curve_info(mint: str):

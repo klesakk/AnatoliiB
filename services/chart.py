@@ -1,5 +1,7 @@
 import io
+import json
 import os
+import threading
 import time
 import requests
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
@@ -25,32 +27,79 @@ def _agg(rows: list, n: int) -> list:
     for i in range(0, len(rows), n):
         chunk = rows[i:i + n]
         if chunk:
-            out.append({"o": chunk[0]["o"], "h": max(c["h"] for c in chunk),
+            out.append({"t": chunk[0].get("t") or 0, "o": chunk[0]["o"],
+                        "h": max(c["h"] for c in chunk),
                         "l": min(c["l"] for c in chunk), "c": chunk[-1]["c"]})
     return out
 
 _SECS = {"1": 60, "5": 300, "15": 900, "60": 3600, "240": 14400, "D": 86400}
 
 
-def _ton_candles(pool: str, tf: str = "15", limit: int = 80) -> list:
-    try:
-        r = requests.get("https://tonapi.io/v2/accounts/%s/events" % pool,
-                         params={"limit": 100}, timeout=15)
-        if r.status_code != 200:
-            return []
-        ev = (r.json() or {}).get("events") or []
-    except Exception:
-        return []
-    usd = 0.0
-    try:
-        rr = requests.get("https://tonapi.io/v2/rates",
-                          params={"tokens": "ton", "currencies": "usd"}, timeout=10)
-        if rr.status_code == 200:
-            d = (rr.json() or {}).get("rates") or {}
-            usd = float((((d.get("TON") or d.get("ton") or {}).get("prices") or {})
-                         .get("USD")) or 0)
-    except Exception:
-        usd = 0.0
+def _band(data: list) -> tuple:
+    vals = sorted(float(c["c"]) for c in data if float(c.get("c") or 0) > 0)
+    if not vals:
+        vals = sorted(float(c["c"]) for c in data)
+    med = vals[len(vals) // 2]
+    keep = [v for v in vals if med * 0.82 <= v <= med * 1.18] or vals
+    lo = keep[0]
+    hi = keep[-1]
+    base = (hi - lo) or (abs(hi) or 1.0) * 0.01
+    last = float(data[-1]["c"])
+    if last > 0 and (last > hi or last < lo):
+        nh = max(hi, last)
+        nl = min(lo, last)
+        if (nh - nl) <= base * 2.6:
+            hi, lo = nh, nl
+    if hi <= lo:
+        mid = (hi + lo) / 2.0
+        pad = abs(mid) * 0.02 or abs(hi) * 0.02 or 1e-12
+        hi, lo = mid + pad, mid - pad
+    else:
+        pad = (hi - lo) * 0.10
+        hi += pad
+        lo -= pad
+    return hi, lo
+
+_G_LOCK = threading.Lock()
+_G_LAST = [0.0]
+_G_GAP = 0.5
+
+
+def _gget(url: str, params=None, timeout: int = 10):
+    hdr = {"Accept": "application/json"}
+    with _G_LOCK:
+        wait = _G_GAP - (time.time() - _G_LAST[0])
+        if wait > 0:
+            time.sleep(wait)
+        _G_LAST[0] = time.time()
+    return requests.get(url, params=params, headers=hdr, timeout=timeout)
+
+
+def _ton_candles(pool: str, tf: str = "15", limit: int = 80, pages: int = 2) -> list:
+    ev = []
+    before = None
+    for _pg in range(max(1, pages)):
+        try:
+            prm = {"limit": 100}
+            if before:
+                prm["before_lt"] = before
+            r = requests.get("https://tonapi.io/v2/accounts/%s/events" % pool,
+                             params=prm, timeout=12)
+            if r.status_code != 200:
+                break
+            chunk = (r.json() or {}).get("events") or []
+        except Exception:
+            break
+        if not chunk:
+            break
+        ev += chunk
+        try:
+            before = int(chunk[-1].get("event_id") or 0)
+        except Exception:
+            before = 0
+        if not before or len(chunk) < 100:
+            break
+        time.sleep(0.25)
     step = _SECS.get(tf, 900)
     buckets: dict = {}
     for e in ev:
@@ -68,8 +117,6 @@ def _ton_candles(pool: str, tf: str = "15", limit: int = 80) -> list:
             p = tin / aout if (tin and aout) else (tout / ain if (tout and ain) else 0.0)
             if p <= 0:
                 continue
-            if usd:
-                p *= usd
             b = ts - ts % step
             row = buckets.get(b)
             if row is None:
@@ -83,56 +130,176 @@ def _ton_candles(pool: str, tf: str = "15", limit: int = 80) -> list:
     out = []
     for b in sorted(buckets)[-limit:]:
         o, h, l, c = buckets[b]
-        out.append({"o": o, "h": h, "l": l, "c": c})
+        out.append({"t": b, "o": o, "h": h, "l": l, "c": c})
     return out
 
 
-_MAP = {"5": ("minute", 5), "15": ("minute", 15), "60": ("hour", 1), "240": ("hour", 4)}
 
 
-def _fetch(pool: str, tf: str = "15", limit: int = 80, net: str = "solana") -> list:
-    unit, agg = _MAP.get(tf, ("minute", 15))
+_CH_DIR = "data/charts_cache"
+_TOUCH: list = []
+
+
+def _ch_path(net: str, pool: str, tf: str) -> str:
+    return os.path.join(_CH_DIR, "%s_%s_%s.json" % (net, pool, tf))
+
+
+def _disk_get(net: str, pool: str, tf: str) -> tuple:
+    p = _ch_path(net, pool, tf)
     try:
-        r = requests.get(BASE.format(net, pool, unit), params={"aggregate": agg, "limit": limit},
-                         headers={"Accept": "application/json"}, timeout=10)
-        if r.status_code != 200:
-            return _ton_candles(pool, tf, limit) if net == "ton" else []
-        rows = (((r.json() or {}).get("data") or {}).get("attributes") or {}).get("ohlcv_list") or []
-        out = []
-        for x in reversed(rows):
-            if len(x) > 4:
-                out.append({"o": float(x[1]), "h": float(x[2]), "l": float(x[3]), "c": float(x[4])})
-        return out
+        age = time.time() - os.path.getmtime(p)
+        if age > 21600:
+            return [], 1e9
+        with open(p, encoding="utf-8") as fh:
+            d = json.load(fh)
+        return [x for x in d if isinstance(x, dict) and x.get("c")], age
     except Exception:
-        return _ton_candles(pool, tf, limit) if net == "ton" else []
+        return [], 1e9
+
+
+def _disk_put(net: str, pool: str, tf: str, data: list) -> None:
+    if len(data) < 12:
+        return
+    try:
+        os.makedirs(_CH_DIR, exist_ok=True)
+        p = _ch_path(net, pool, tf)
+        with open(p + ".tmp", "w", encoding="utf-8") as fh:
+            json.dump(data[-120:], fh)
+        os.replace(p + ".tmp", p)
+    except Exception:
+        pass
+
+
+
+def _densify(data: list, tf: str, limit: int) -> list:
+    step = _SECS.get(tf, 900)
+    out = []
+    for c in data:
+        t = int(c.get("t") or 0)
+        if out and t:
+            pt = int(out[-1].get("t") or 0)
+            if pt:
+                gap = (t - pt) // step
+                if 1 < gap <= 240:
+                    pc = float(out[-1]["c"])
+                    for g in range(1, int(gap)):
+                        out.append({"t": pt + g * step, "o": pc, "h": pc, "l": pc, "c": pc})
+        out.append(c)
+    return out[-limit:]
+
+
+def _samples(pool: str, tf: str, limit: int) -> list:
+    mint = _R2M.get(("ton", pool)) or ""
+    if not mint:
+        return []
+    step_min = max(1, int(_SECS.get(tf, 900) / 60))
+    try:
+        import db as _db
+        import services.positions as _pos
+        _c = _db.connect(_db_path())
+        try:
+            out = _pos.candles_from_samples(_c, mint, step_min, limit)
+        finally:
+            _c.close()
+    except Exception:
+        return []
+    return out[-limit:]
+
+
+_MAP = {"1": ("minute", 1), "5": ("minute", 5), "15": ("minute", 15),
+        "60": ("hour", 1), "240": ("hour", 4), "D": ("day", 1)}
+_SUB_TF = {"5": "1", "15": "5", "60": "15", "240": "60", "D": "60"}
+_SUB_K = {"5": 5, "15": 3, "60": 4, "240": 4, "D": 24}
+_FORCE = {"240": ("60", 4)}
+_MIN_OK = 12
+
+
+def _fetch(pool: str, tf: str = "15", limit: int = 80, net: str = "solana",
+           tries: int = 3) -> list:
+    unit, agg = _MAP.get(tf) or _MAP["15"]
+    limit = min(int(limit), 100)
+    url = BASE.format(net, pool, unit)
+    for i in range(tries):
+        try:
+            r = _gget(url, {"aggregate": agg, "limit": limit})
+            if r.status_code == 429:
+                time.sleep(0.6)
+                continue
+            if r.status_code != 200:
+                break
+            rows = (((r.json() or {}).get("data") or {}).get("attributes") or {}).get("ohlcv_list") or []
+            out = []
+            for x in reversed(rows):
+                if len(x) > 4:
+                    out.append({"t": int(float(x[0])), "o": float(x[1]),
+                                "h": float(x[2]), "l": float(x[3]),
+                                "c": float(x[4])})
+            if out:
+                return out
+        except Exception:
+            time.sleep(1.0)
+    if net == "ton":
+        return _ton_candles(pool, tf, limit)
+    return []
 
 _CACHE = {}
 
+
 def candles(pool: str, tf: str = "15", limit: int = 80, net: str = "solana",
             fresh: bool = False) -> list:
-    import time as _t
     key = (net, pool, tf, limit)
     hit = _CACHE.get(key)
-    if hit and not fresh and _t.time() - hit[0] < 45:
+    if hit and not fresh:
+        _ttl = 120 if len(hit[1]) >= 20 else 20
+        if time.time() - hit[0] < _ttl:
+            return hit[1]
+    disk, _dage = _disk_get(net, pool, tf)
+    if disk and _dage < 60 and not fresh:
+        _CACHE[key] = (time.time(), disk)
+        return disk
+    data = []
+    forced = _FORCE.get(tf)
+    if forced:
+        base_f = _fetch(pool, forced[0], 100, net)
+        if base_f:
+            data = _agg(base_f, forced[1])[-limit:]
+    if not data:
+        data = _fetch(pool, tf, limit, net)
+    if len(data) < 24 and net == "ton":
+        _sm = _samples(pool, tf, limit)
+        if len(_sm) > len(data):
+            data = _sm
+    if len(data) < _MIN_OK:
+        sub = _SUB_TF.get(tf)
+        k = _SUB_K.get(tf, 0)
+        if sub and k:
+            base = _fetch(pool, sub, min(limit * k, 100), net)
+            if base:
+                agg = _agg(base, k)[-limit:]
+                if len(agg) > len(data):
+                    data = agg
+    if len(data) < 12 and net == "ton":
+        base = _ton_candles(pool, "1", 500, pages=4)
+        k = max(1, int(_SECS.get(tf, 900) / 60))
+        if base:
+            agg = _agg(base, k)[-limit:] if k > 1 else base[-limit:]
+            if len(agg) > len(data):
+                data = agg
+    if disk and len(disk) > len(data):
+        data = disk
+    if data:
+        data = _densify(data, tf, limit)
+    if not data:
+        return (hit[1] if hit and hit[1] else [])
+    if hit and hit[1] and len(data) < len(hit[1]) and not fresh:
+        _CACHE[key] = (time.time(), hit[1])
         return hit[1]
-    data = _fetch(pool, tf, limit, net)
-    if not data and net == "ton":
-        data = _ton_candles(pool, tf, limit)
-    if data and len(data) < 12 and tf in ("240", "D"):
-        _sub = "60" if tf == "240" else "240"
-        _k = 4 if tf == "240" else 6
-        try:
-            _b = _fetch(pool, _sub, limit * _k, net)
-            if _b:
-                data = _agg(_b, _k)[-limit:]
-        except Exception:
-            pass
-    if not data and hit and hit[1]:
-        return hit[1]
-    _CACHE[key] = (_t.time(), data)
+    _CACHE[key] = (time.time(), data)
+    _disk_put(net, pool, tf, data)
     return data
 
 _RC: dict = {}
+_R2M: dict = {}
 
 
 def _ds_pool(mint: str) -> str:
@@ -173,6 +340,10 @@ def resolve(mint: str, net: str = "solana") -> str:
         out = _ds_pool(mint)
     if out:
         _RC[key] = (time.time(), out)
+        _R2M[(net, out)] = mint
+        if out not in _TOUCH:
+            _TOUCH.insert(0, out)
+            del _TOUCH[4:]
     return out
 
 _SUB = str.maketrans("0123456789", "₀₁₂₃₄₅₆₇₈₉")
@@ -356,7 +527,8 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
 
     _px = _pxf
     head = ("%s/TON" % (sym or "?"))[:20]
-    lbl = {"5": "5м", "15": "15м", "60": "1ч", "240": "6ч"}.get(tf, tf + "м")
+    lbl = {"1": "1м", "5": "5м", "15": "15м", "60": "1ч",
+           "240": "6ч", "D": "1д"}.get(tf, tf + "м")
     d.text((40, 22), head, font=_f(40, True), fill=white)
     tw = d.textlength(head, font=_f(40, True))
     d.rounded_rectangle([40 + tw + 14, 30, 40 + tw + 34 + d.textlength(lbl, font=_f(19, True)), 64],
@@ -365,9 +537,11 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
     d.ellipse([40, 78, 50, 88], fill=acc)
     d.text((58, 70), "LIVE", font=_f(15, True), fill=acc)
     d.text((w - 40, 22), "%+.2f%%" % pnl, font=_f(46, True), fill=acc, anchor="ra")
-    d.text((w - 40, 70), "потрачено %.4f · сейчас %.4f TON" % (spent, worth), font=_f(17), fill=soft, anchor="ra")
+    d.text((w - 40, 70), "потрачено %.4f · сейчас %.4f TON" % (spent, worth),
+           font=_f(17), fill=soft, anchor="ra")
     if tokens:
-        d.text((w - 40, 92), "в позиции %s" % _num(tokens), font=_f(16, True), fill=(206, 218, 232), anchor="ra")
+        d.text((w - 40, 92), "в позиции %s" % _num(tokens),
+               font=_f(16, True), fill=(206, 218, 232), anchor="ra")
 
     cs = [x for x in list(data or [])[-120:] if isinstance(x, dict) and x.get("c")]
     _a = float(entry or 0)
@@ -376,97 +550,94 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
         _a = float(cs[0]["c"] or 0)
     if not _b and cs:
         _b = float(cs[-1]["c"] or 0)
-    _raw = [float(c["c"]) for c in cs if float(c.get("c") or 0) > 0]
-    _flat = (not _raw) or (max(_raw) - min(_raw)) <= max(_raw) * 0.0015
-    _sparse = len(cs) < 8
-    _few = _sparse or _flat
-    if _few:
-        import math as _m
-        _s = _a or _b or 1.0
-        _e = _b or _s
-        if abs(_e - _s) <= _s * 0.0015:
-            _e = _s * 1.005
-        _amp = abs(_e - _s) * 0.32 + _s * 0.0020
-        _n = 60
-        cs = []
-        for _k in range(_n):
-            _t2 = _k / (_n - 1)
-            _v = _s + (_e - _s) * _t2 + _m.sin(_t2 * _m.pi * 5.0) * _amp * (1.0 - _t2)
-            cs.append(dict(o=_v, h=_v * 1.0015, l=_v * 0.9985, c=_v))
-    vals = [float(c["c"]) for c in cs]
-    if len(vals) >= 2:
-        lo = min(min(vals), _a or min(vals))
-        hi = max(max(vals), _b or max(vals))
-        if hi - lo <= (hi or 1.0) * 0.004:
-            _mid = ((hi + lo) / 2.0) or (hi or 1.0)
-            _p = _mid * 0.02
-            lo -= _p
-            hi += _p
-        pad = (hi - lo) * 0.10
-        lo -= pad
-        hi += pad
-        x0, x1, y0, y1 = 44, 900, 152, 860
+    x0, x1, y0, y1 = 44, 900, 152, 860
+    if len(cs) >= 2:
+        hi, lo = _band(cs)
+        _sp = hi - lo
+        for _v in (_a, _b):
+            if _v <= 0 or lo <= _v <= hi:
+                continue
+            if _v > hi and _v - hi <= _sp * 0.25:
+                hi = _v + _sp * 0.02
+            elif _v < lo and lo - _v <= _sp * 0.25:
+                lo = _v - _sp * 0.02
 
         def _y(v):
-            return y1 - max(0.0, min(1.0, (float(v) - lo) / (hi - lo))) * (y1 - y0)
+            t = (float(v) - lo) / ((hi - lo) or 1.0)
+            return y1 - max(0.0, min(1.0, t)) * (y1 - y0)
         for k in range(5):
             gy = y0 + (y1 - y0) * k / 4
             for gx in range(x0, x1, 16):
                 d.line([gx, gy, gx + 9, gy], fill="#161e29", width=1)
             d.text((x1 + 26, gy - 8), _px(hi - (hi - lo) * k / 4), font=_f(15), fill=(96, 108, 124))
-        step = (x1 - x0) / max(1, len(cs) - 1)
-        if _few:
-            pts = [(x0 + _i * step, _y(float(_c["c"]))) for _i, _c in enumerate(cs)]
-            _top = min(p[1] for p in pts)
-            _yy = int(_top)
-            while _yy < y1:
-                _t = (_yy - _top) / max(1.0, y1 - _top)
-                _k = 0.18 + 0.60 * (1.0 - _t)
-                d.rectangle([x0, _yy, x1, min(y1, _yy + 6)],
-                            fill=(int(acc[0] * _k) + 5, int(acc[1] * _k) + 7, int(acc[2] * _k) + 9))
-                _yy += 6
-            for _gx in range(x0 + 60, x1, 120):
-                for _gy in range(y0, y1, 12):
-                    d.line([_gx, _gy, _gx, _gy + 6], fill="#141c26", width=1)
-            for _i in range(len(pts) - 1):
-                d.line([pts[_i], pts[_i + 1]], fill=(acc[0] // 2, acc[1] // 2, acc[2] // 2), width=9)
-            for _i in range(len(pts) - 1):
-                d.line([pts[_i], pts[_i + 1]], fill=acc, width=4)
-            d.ellipse([pts[-1][0] - 7, pts[-1][1] - 7, pts[-1][0] + 7, pts[-1][1] + 7],
-                      outline=acc, width=3)
-            d.ellipse([pts[-1][0] - 3, pts[-1][1] - 3, pts[-1][0] + 3, pts[-1][1] + 3], fill=acc)
-            if _sparse:
-                d.text((x0 + 12, y0 + 12), "мало данных · свечи собираются",
-                       font=_f(16), fill=soft)
+        _n = len(cs)
+        if _n >= 24:
+            step = (x1 - x0) / max(1, _n - 1)
         else:
-            bw = max(3, min(13, int(step * 0.7)))
-            for i2, c in enumerate(cs):
-                cx = x0 + i2 * step
-                o_ = float(c.get("o") or c["c"]); cl = float(c["c"])
-                h_ = float(c.get("h") or cl); l_ = float(c.get("l") or cl)
-                col = (46, 204, 113) if cl >= o_ else (231, 76, 60)
-                d.line([cx, _y(h_), cx, _y(l_)], fill=col, width=2)
-                top, bot = _y(max(o_, cl)), _y(min(o_, cl))
-                if bot - top < 2:
-                    bot = top + 2
-                d.rectangle([cx - bw / 2, top, cx + bw / 2, bot], fill=col)
-        if entry > 0:
-            if lo <= entry <= hi:
-                ey = _y(entry)
+            step = min(34.0, (x1 - x0) / max(1, _n - 1))
+        bw = max(3, min(9, int(step * 0.5)))
+        for i2, c in enumerate(cs):
+            cx = x1 - (_n - 1 - i2) * step
+            o_ = float(c.get("o") or c["c"])
+            cl = float(c["c"])
+            h_ = float(c.get("h") or cl)
+            l_ = float(c.get("l") or cl)
+            col = (46, 204, 113) if cl >= o_ else (231, 76, 60)
+            d.line([cx, _y(h_), cx, _y(l_)], fill=col, width=2)
+            top, bot = _y(max(o_, cl)), _y(min(o_, cl))
+            if bot - top < 2:
+                bot = top + 2
+            d.rectangle([cx - bw / 2, top, cx + bw / 2, bot], fill=col)
+        if _a > 0:
+            if lo <= _a <= hi:
+                ey = _y(_a)
                 for gx in range(x0, x1, 16):
                     d.line([gx, ey, gx + 8, ey], fill=(255, 255, 255, 160), width=2)
                 d.text((x0 + 6, ey - 19), "вход", font=_f(15, True), fill=white, anchor="la")
             else:
-                el = ("вход %.8f ↑" if entry > hi else "вход %.8f ↓") % entry
+                el = ("вход %.8f ↑" if _a > hi else "вход %.8f ↓") % _a
                 _ew = d.textlength(el, font=_f(14, True)) + 18
                 d.rounded_rectangle([x0, y0 - 26, x0 + _ew, y0 - 3], radius=6, fill="#101821")
                 d.text((x0 + 9, y0 - 23), el, font=_f(14, True), fill=white)
-        if cur > 0:
-            py = _y(cur)
-            l2 = _px(cur)
+        if _b > 0:
+            py = _y(_b)
+            l2 = _px(_b)
             t2 = d.textlength(l2, font=_f(17, True))
             d.rounded_rectangle([x1 - t2 - 22, py - 14, x1 - 6, py + 14], radius=6, fill=acc)
             d.text((x1 - t2 - 16, py - 11), l2, font=_f(17, True), fill=(8, 11, 16))
+        d.line([x0, y1, x1, y1], fill="#1b2230")
+    elif _a > 0 and _b > 0:
+        hi = max(_a, _b)
+        lo = min(_a, _b)
+        if hi - lo <= (hi or 1.0) * 0.004:
+            _p = (hi or 1.0) * 0.01
+            hi += _p
+            lo -= _p
+        pad = (hi - lo) * 0.25
+        hi += pad
+        lo -= pad
+
+        def _y(v):
+            t = (float(v) - lo) / ((hi - lo) or 1.0)
+            return y1 - max(0.0, min(1.0, t)) * (y1 - y0)
+        for k in range(5):
+            gy = y0 + (y1 - y0) * k / 4
+            for gx in range(x0, x1, 16):
+                d.line([gx, gy, gx + 9, gy], fill="#161e29", width=1)
+            d.text((x1 + 26, gy - 8), _px(hi - (hi - lo) * k / 4), font=_f(15), fill=(96, 108, 124))
+        _py0 = _y(_a)
+        _py1 = _y(_b)
+        d.line([x0, _py0, x1, _py1], fill=acc, width=4)
+        d.ellipse([x1 - 7, _py1 - 7, x1 + 7, _py1 + 7], outline=acc, width=3)
+        for gx in range(x0, x1, 16):
+            d.line([gx, _py0, gx + 8, _py0], fill=(255, 255, 255, 160), width=2)
+        d.text((x0 + 6, _py0 - 19), "вход", font=_f(15, True), fill=white, anchor="la")
+        l2 = _px(_b)
+        t2 = d.textlength(l2, font=_f(17, True))
+        d.rounded_rectangle([x1 - t2 - 22, _py1 - 14, x1 - 6, _py1 + 14], radius=6, fill=acc)
+        d.text((x1 - t2 - 16, _py1 - 11), l2, font=_f(17, True), fill=(8, 11, 16))
+        d.text((x0 + 12, y0 + 12), "мало данных · свечи собираются",
+               font=_f(16), fill=soft)
         d.line([x0, y1, x1, y1], fill="#1b2230")
     else:
         d.text((w / 2, 380), "нет данных по свечам", font=_f(24), fill=soft, anchor="mm")
@@ -535,7 +706,6 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
     path = os.path.join("data/charts", "exit_%s_%d.jpg" % ((sym or "x").replace("/", "_"), int(time.time() * 1000)))
     img.save(path)
     return path
-
 
 _MODEL_I = {"n": 0, "last": ""}
 
@@ -805,7 +975,7 @@ def _grad(w, h, c1, c2):
 
 
 def png(data: list, mint: str, tf: str, meta: dict | None = None, w: int = 1000, h: int = 620) -> str:
-    if len(data) < 2:
+    if not data:
         return ""
     meta = meta or {}
     up = bool(meta.get("chg_up", True))
@@ -822,60 +992,72 @@ def png(data: list, mint: str, tf: str, meta: dict | None = None, w: int = 1000,
     d = ImageDraw.Draw(img)
     d.rounded_rectangle([0, 0, w - 1, h - 1], 20, outline=(28, 36, 48))
 
-    d.text((26, 14), str(meta.get("sym") or "?"), font=_f(34, True), fill=white)
-    d.text((26, 60), "%s · USD" % (meta.get("net") or "TON"), font=_f(12), fill=dim)
+    sym = str(meta.get("sym") or "?")[:12]
+    _ss = 50
+    sf = _f(_ss, True)
+    while d.textlength(sym, font=sf) > w * 0.5 and _ss > 26:
+        _ss -= 2
+        sf = _f(_ss, True)
+    d.text((26, 6), sym, font=sf, fill=white)
+    d.text((28, 12 + _ss), "%s · USD" % (meta.get("net") or "TON"), font=_f(13), fill=dim)
 
     chg = str(meta.get("chg") or "")
+    col = green if up else red
     if chg:
-        f = _f(23, True)
-        tw = d.textlength(chg, font=f) + 28
-        d.rounded_rectangle([w - 26 - tw, 18, w - 26, 60], 11,
-                            fill=(18, 44, 30) if up else (52, 24, 26))
-        d.text((w - 26 - tw / 2, 39), chg, font=f, anchor="mm", fill=green if up else red)
+        f = _f(38, True)
+        tw = d.textlength(chg, font=f)
+        d.text((w - 30, 20), chg, font=f, anchor="ra", fill=col)
+        ax = int(w - 30 - tw - 46)
+        for k in range(3):
+            yy = 24 + k * 13
+            if up:
+                d.line([ax, yy + 9, ax + 15, yy], fill=col, width=3)
+                d.line([ax + 15, yy, ax + 30, yy + 9], fill=col, width=3)
+            else:
+                d.line([ax, yy, ax + 15, yy + 9], fill=col, width=3)
+                d.line([ax + 15, yy + 9, ax + 30, yy], fill=col, width=3)
 
-    cols = [("FDV", meta.get("fdv")), ("LIQ", meta.get("liq")), ("VOL", meta.get("vol")),
-            ("TXNS", meta.get("txns")), ("1H", meta.get("h1")), ("6H", meta.get("h6"))]
+    cols = [("FDV", meta.get("fdv"), 1), ("LIQ", meta.get("liq"), 1),
+            ("VOL", meta.get("vol"), 1), ("TXNS", meta.get("txns"), 0),
+            ("1H", meta.get("h1"), 2), ("6H", meta.get("h6"), 2)]
     cw2 = (w - 52) / len(cols)
-    for i3, (name, val) in enumerate(cols):
+    for i3, (name, val, kind) in enumerate(cols):
         bx = 26 + i3 * cw2
         if i3:
-            d.line([(bx - 13, 76), (bx - 13, 102)], fill=(30, 38, 50))
-        d.text((bx, 76), name, font=_f(9), fill=dim)
-        d.text((bx, 87), str(val or "0"), font=_f(14, True), fill=white)
+            d.line([(bx - 14, 88), (bx - 14, 140)], fill=(30, 38, 50), width=2)
+        d.text((bx, 88), name, font=_f(11), fill=dim)
+        txt = str(val or "0")
+        if kind == 1 and txt and not txt.startswith("$"):
+            txt = "$" + txt
+        vc = white if kind != 2 else (red if txt.startswith("-") else green)
+        _vs = 24
+        vf = _f(_vs, True)
+        while d.textlength(txt, font=vf) > cw2 - 14 and _vs > 14:
+            _vs -= 1
+            vf = _f(_vs, True)
+        d.text((bx, 105), txt, font=vf, fill=vc)
 
-    d.line([(26, 110), (w - 26, 110)], fill=(26, 34, 45))
+    d.line([(26, 148), (w - 26, 148)], fill=(26, 34, 45))
 
     tx = 26
     for key, label in LABELS.items():
-        fnt = _f(14, key == tf)
+        fnt = _f(16, key == tf)
         tw = d.textlength(label, font=fnt)
-        d.text((tx, 124), label, font=fnt, fill=white if key == tf else dim)
+        d.text((tx, 160), label, font=fnt, fill=white if key == tf else dim)
         if key == tf:
-            d.rounded_rectangle([tx, 145, tx + tw, 147], 1, fill=accent)
-        tx += tw + 20
+            d.rounded_rectangle([tx, 183, tx + tw, 186], 2, fill=accent)
+        tx += tw + 22
 
     left, right = 20, w - 84
-    top, volh = 166, 62
-    bot = h - 46 - volh
-    hs = sorted(c["c"] for c in data)
-    ls = list(hs)
-    kk = max(1, int(len(data) * 0.03)) if len(data) >= 4 else 0
-    hi = hs[len(hs) - 1 - kk] if len(hs) > 6 else hs[-1]
-    lo = ls[kk] if len(ls) > 6 else ls[0]
-    if hi <= lo:
-        hi, lo = max(hs[-1], lo), min(ls[0], hi)
-    if hi <= lo:
-        pad0 = (abs(hi) or 1.0) * 0.015
-        hi += pad0
-        lo -= pad0
-    else:
-        pad1 = (hi - lo) * 0.08
-        hi += pad1
-        lo -= pad1
-    span = (hi - lo) or (abs(hi) or 1.0)
+    top, volh = 204, 58
+    bot = h - 44 - volh
+    n = len(data)
+    hi, lo = _band(data)
+    span = (hi - lo) or 1.0
 
     def y(v):
-        return bot - (v - lo) / span * (bot - top)
+        t = (float(v) - lo) / span
+        return bot - max(0.0, min(1.0, t)) * (bot - top)
 
     for i2 in range(5):
         lv = lo + span * i2 / 4
@@ -883,44 +1065,47 @@ def png(data: list, mint: str, tf: str, meta: dict | None = None, w: int = 1000,
         d.line([(left, yy), (right, yy)], fill=(22, 29, 39))
         d.text((w - 10, yy), _pxf(lv), font=_f(11), fill=gray, anchor="rm")
 
-    n = len(data)
-    step = (right - left) / max(n, 1)
-    bw = max(1.4, min(step * 0.55, 22))
-    off = step / 2
-    if n < 6:
+    thin = n < 3
+    if thin:
         step = (right - left) / max(n - 1, 1)
-        off = 0.0
-        bw = max(8.0, min(step * 0.26, 26.0))
-    vmax = max((c.get("v") or 0) for c in data) or 1.0
-    vbot = h - 32
-    for i2, c in enumerate(data):
-        cx = left + i2 * step + off
-        col = green if c["c"] >= c["o"] else red
-        d.line([(cx, y(c["h"])), (cx, y(c["l"]))], fill=col, width=1)
-        t, b = y(max(c["o"], c["c"])), y(min(c["o"], c["c"]))
-        if n < 6:
-            mid = (t + b) / 2
-            d.rounded_rectangle([cx - bw / 2, mid - 8, cx + bw / 2, mid + 8], 3, fill=col)
-        else:
-            d.rounded_rectangle([cx - bw / 2, t, cx + bw / 2, max(b, t + 2)], 2, fill=col)
-        vh = (c.get("v") or 0) / vmax * volh
-        if vh > 0.6:
-            d.rectangle([cx - bw / 2, vbot - vh, cx + bw / 2, vbot],
-                        fill=(26, 58, 44) if col == green else (58, 28, 32))
-
-    closes = [c["c"] for c in data]
-    pts = []
-    for i2 in range(n):
-        seg = closes[max(0, i2 - 19):i2 + 1]
-        pts.append((left + i2 * step + off, y(sum(seg) / len(seg))))
-    if len(pts) > 1 and n < 40:
-        d.polygon(pts + [(pts[-1][0], bot), (pts[0][0], bot)], fill=(24, 36, 30))
-    if len(pts) > 1:
-        d.line(pts, fill=accent_d, width=5, joint="curve")
-        d.line(pts, fill=accent, width=2, joint="curve")
-    if n < 6:
+        pts = [(left + i2 * step, y(c["c"])) for i2, c in enumerate(data)]
+        if n == 1:
+            pts = [((left + right) / 2, y(data[0]["c"]))]
+        if len(pts) > 1:
+            d.polygon(pts + [(pts[-1][0], bot), (pts[0][0], bot)], fill=(24, 36, 30))
+            d.line(pts, fill=accent_d, width=6, joint="curve")
+            d.line(pts, fill=accent, width=3, joint="curve")
         for px0, py0 in pts:
             d.ellipse([px0 - 5, py0 - 5, px0 + 5, py0 + 5], fill=accent)
+    else:
+        if n >= 24:
+            step = (right - left) / n
+            off = step / 2
+        else:
+            step = min(38.0, (right - left) / max(1, n))
+            off = 0.0
+        bw = max(1.6, min(step * 0.55, 18))
+        vmax = max((c.get("v") or 0) for c in data) or 1.0
+        vbot = h - 32
+        for i2, c in enumerate(data):
+            cx = (left + i2 * step + off) if n >= 24 else (right - (n - 1 - i2) * step - step / 2)
+            col = green if c["c"] >= c["o"] else red
+            d.line([(cx, y(c["h"])), (cx, y(c["l"]))], fill=col, width=1)
+            t, b = y(max(c["o"], c["c"])), y(min(c["o"], c["c"]))
+            d.rectangle([cx - bw / 2, t, cx + bw / 2, max(b, t + 2)], fill=col)
+            vh = (c.get("v") or 0) / vmax * volh
+            if vh > 0.6:
+                d.rectangle([cx - bw / 2, vbot - vh, cx + bw / 2, vbot],
+                            fill=(26, 58, 44) if col == green else (58, 28, 32))
+        closes = [c["c"] for c in data]
+        pts = []
+        for i2 in range(n):
+            seg = closes[max(0, i2 - 19):i2 + 1]
+            _cx = (left + i2 * step + off) if n >= 24 else (right - (n - 1 - i2) * step - step / 2)
+            pts.append((_cx, y(sum(seg) / len(seg))))
+        if n >= 24:
+            d.line(pts, fill=accent_d, width=4, joint="curve")
+            d.line(pts, fill=accent, width=2, joint="curve")
 
     last = data[-1]
     ly = y(last["c"])
@@ -935,7 +1120,7 @@ def png(data: list, mint: str, tf: str, meta: dict | None = None, w: int = 1000,
     d.text((w - 26, h - 26), time.strftime("%H:%M МСК", time.gmtime(time.time() + 10800)), font=_f(10),
            fill=(58, 68, 82), anchor="ra")
 
-    if n < 6:
+    if thin:
         msg = "мало данных · свечи собираются"
         tw = d.textlength(msg, font=_f(17, True))
         cx0 = (left + right) / 2 - tw / 2
@@ -947,7 +1132,6 @@ def png(data: list, mint: str, tf: str, meta: dict | None = None, w: int = 1000,
     path = f"{DIR}/{mint}_{tf}.png"
     img.save(path, "PNG")
     return path
-
 
 def alert_png(sym: str, price: float = 0.0, chg: float = 0.0, mcap: str = "", liq: str = "",
               h1: str = "", holders: str = "", addr: str = "", closes: list | None = None,
@@ -1045,3 +1229,76 @@ def new_wallet_png(addr: str, ton_bal: float, usd: float, tg: int, label: str = 
     path = f"{DIR}/new_{addr[:10]}_{int(time.time() * 1000)}.png"
     img.save(path, "PNG")
     return path
+
+
+_WARM_ON = [False]
+
+
+def _db_path() -> str:
+    p = os.environ.get("DB_PATH", "")
+    if p:
+        return p
+    try:
+        import config as _cfg
+        return _cfg.load().db_path
+    except BaseException:
+        return "data/bot.db"
+
+
+def _live_pools() -> list:
+    import json
+    import sqlite3
+    out = []
+    try:
+        c = sqlite3.connect(_db_path(), timeout=5)
+        c.row_factory = sqlite3.Row
+        rows = c.execute("SELECT mint, ex FROM positions WHERE status = 'open'"
+                         " ORDER BY id DESC LIMIT 8").fetchall()
+        c.close()
+    except Exception:
+        return out
+    for r in rows:
+        p = ""
+        try:
+            p = (json.loads(r["ex"] or "{}") or {}).get("pair") or ""
+        except Exception:
+            p = ""
+        if not p:
+            try:
+                p = resolve(r["mint"], "ton")
+            except Exception:
+                p = ""
+        if p:
+            out.append(p)
+            _R2M[("ton", p)] = r["mint"]
+    return out
+
+
+def _warm_loop() -> None:
+    time.sleep(4)
+    while True:
+        try:
+            for _p in _live_pools():
+                for _tf in ("5", "15", "60", "240"):
+                    try:
+                        candles(_p, _tf, 90, "ton")
+                    except Exception:
+                        pass
+        except Exception:
+            pass
+        try:
+            for _p in list(_TOUCH):
+                candles(_p, "15", 90, "ton")
+        except Exception:
+            pass
+        time.sleep(12)
+
+
+def _start_warm() -> None:
+    if _WARM_ON[0]:
+        return
+    _WARM_ON[0] = True
+    threading.Thread(target=_warm_loop, daemon=True, name="chart-warm").start()
+
+
+_start_warm()
