@@ -55,7 +55,7 @@ def _band(data: list) -> tuple:
         pad = abs(mid) * 0.02 or abs(hi) * 0.02 or 1e-12
         hi, lo = mid + pad, mid - pad
     else:
-        pad = (hi - lo) * 0.10
+        pad = (hi - lo) * 0.06
         hi += pad
         lo -= pad
     return hi, lo
@@ -136,12 +136,26 @@ def _ton_candles(pool: str, tf: str = "15", limit: int = 80, pages: int = 2) -> 
 
 
 
-_CH_DIR = "data/charts_cache"
+_CH_DIR = "data/charts_cache2"
 _TOUCH: list = []
+_INFLIGHT: set = set()
 
 
 def _ch_path(net: str, pool: str, tf: str) -> str:
     return os.path.join(_CH_DIR, "%s_%s_%s.json" % (net, pool, tf))
+
+
+def _bg_refresh(pool: str, tf: str, limit: int, net: str) -> None:
+    k = (net, pool, tf)
+    if k in _INFLIGHT:
+        return
+    _INFLIGHT.add(k)
+    try:
+        candles(pool, tf, limit, net, fresh=True)
+    except Exception:
+        pass
+    finally:
+        _INFLIGHT.discard(k)
 
 
 def _disk_get(net: str, pool: str, tf: str) -> tuple:
@@ -158,7 +172,7 @@ def _disk_get(net: str, pool: str, tf: str) -> tuple:
 
 
 def _disk_put(net: str, pool: str, tf: str, data: list) -> None:
-    if len(data) < 12:
+    if len(data) < 6:
         return
     try:
         os.makedirs(_CH_DIR, exist_ok=True)
@@ -169,6 +183,40 @@ def _disk_put(net: str, pool: str, tf: str, data: list) -> None:
     except Exception:
         pass
 
+
+
+
+def _tlbl(t: int, tf: str) -> str:
+    if tf in ("240", "D"):
+        return time.strftime("%d.%m", time.gmtime(t + 10800))
+    return time.strftime("%H:%M", time.gmtime(t + 10800))
+
+
+def _xlabels(d, data, xs, y, tf) -> None:
+    n = len(data)
+    if n < 8:
+        return
+    k = max(1, n // 5)
+    fnt = _f(11)
+    for i2 in range(n - 1, -1, -k):
+        t = int(data[i2].get("t") or 0)
+        if not t:
+            continue
+        txt = _tlbl(t, tf)
+        w = d.textlength(txt, font=fnt)
+        x = min(max(xs[i2], 20 + w / 2), 896)
+        d.text((x, y), txt, font=fnt, fill=(96, 108, 124), anchor="mm")
+
+
+def _clean_cache(max_age: float = 86400) -> None:
+    try:
+        now = time.time()
+        for f in os.listdir(_CH_DIR):
+            p = os.path.join(_CH_DIR, f)
+            if now - os.path.getmtime(p) > max_age:
+                os.remove(p)
+    except Exception:
+        pass
 
 
 def _densify(data: list, tf: str, limit: int) -> list:
@@ -182,8 +230,8 @@ def _densify(data: list, tf: str, limit: int) -> list:
                 gap = (t - pt) // step
                 if 1 < gap <= 240:
                     pc = float(out[-1]["c"])
-                    for g in range(1, int(gap)):
-                        out.append({"t": pt + g * step, "o": pc, "h": pc, "l": pc, "c": pc})
+                    for g in range(1, min(int(gap), 8)):
+                        out.append({"t": pt + g * step, "f": 1, "o": pc, "h": pc, "l": pc, "c": pc})
         out.append(c)
     return out[-limit:]
 
@@ -208,22 +256,44 @@ def _samples(pool: str, tf: str, limit: int) -> list:
 
 _MAP = {"1": ("minute", 1), "5": ("minute", 5), "15": ("minute", 15),
         "60": ("hour", 1), "240": ("hour", 4), "D": ("day", 1)}
-_SUB_TF = {"5": "1", "15": "5", "60": "15", "240": "60", "D": "60"}
-_SUB_K = {"5": 5, "15": 3, "60": 4, "240": 4, "D": 24}
-_FORCE = {"240": ("60", 4)}
+_SUB_TF = {"5": "1", "15": "5", "60": "5", "240": "15", "D": "5"}
+_SUB_K = {"5": 5, "15": 3, "60": 12, "240": 16, "D": 288}
+_FORCE = {"60": ("5", 12), "240": ("15", 16)}
 _MIN_OK = 12
 
 
+_RATE = [0.0, 0.0]
+
+
+def _tonusd() -> float:
+    if _RATE[0] and time.time() - _RATE[0] < 120:
+        return _RATE[1]
+    try:
+        r = requests.get("https://tonapi.io/v2/rates",
+                         params={"tokens": "ton", "currencies": "usd"}, timeout=8)
+        if r.status_code == 200:
+            d = (r.json() or {}).get("rates") or {}
+            v = float((((d.get("TON") or d.get("ton") or {}).get("prices") or {})
+                       .get("USD")) or 0)
+            if v > 0:
+                _RATE[0] = time.time()
+                _RATE[1] = v
+                return v
+    except Exception:
+        pass
+    return _RATE[1] or 0.0
+
+
 def _fetch(pool: str, tf: str = "15", limit: int = 80, net: str = "solana",
-           tries: int = 3) -> list:
+           tries: int = 4) -> list:
     unit, agg = _MAP.get(tf) or _MAP["15"]
-    limit = min(int(limit), 100)
+    limit = min(int(limit), 1000)
     url = BASE.format(net, pool, unit)
     for i in range(tries):
         try:
             r = _gget(url, {"aggregate": agg, "limit": limit})
             if r.status_code == 429:
-                time.sleep(0.6)
+                time.sleep(1.2 * (i + 1))
                 continue
             if r.status_code != 200:
                 break
@@ -234,6 +304,14 @@ def _fetch(pool: str, tf: str = "15", limit: int = 80, net: str = "solana",
                     out.append({"t": int(float(x[0])), "o": float(x[1]),
                                 "h": float(x[2]), "l": float(x[3]),
                                 "c": float(x[4])})
+            if out and net == "ton":
+                _r = _tonusd()
+                if _r > 0:
+                    for c in out:
+                        c["o"] /= _r
+                        c["h"] /= _r
+                        c["l"] /= _r
+                        c["c"] /= _r
             if out:
                 return out
         except Exception:
@@ -250,17 +328,21 @@ def candles(pool: str, tf: str = "15", limit: int = 80, net: str = "solana",
     key = (net, pool, tf, limit)
     hit = _CACHE.get(key)
     if hit and not fresh:
-        _ttl = 120 if len(hit[1]) >= 20 else 20
+        _ttl = 120 if len(hit[1]) >= 20 else 45
         if time.time() - hit[0] < _ttl:
             return hit[1]
     disk, _dage = _disk_get(net, pool, tf)
-    if disk and _dage < 60 and not fresh:
+    if disk and not fresh:
         _CACHE[key] = (time.time(), disk)
-        return disk
+        if _dage > 45:
+            threading.Thread(target=_bg_refresh, args=(pool, tf, limit, net),
+                               daemon=True).start()
+        if len(disk) >= 12:
+            return disk
     data = []
     forced = _FORCE.get(tf)
     if forced:
-        base_f = _fetch(pool, forced[0], 100, net)
+        base_f = _fetch(pool, forced[0], 1000, net)
         if base_f:
             data = _agg(base_f, forced[1])[-limit:]
     if not data:
@@ -273,7 +355,7 @@ def candles(pool: str, tf: str = "15", limit: int = 80, net: str = "solana",
         sub = _SUB_TF.get(tf)
         k = _SUB_K.get(tf, 0)
         if sub and k:
-            base = _fetch(pool, sub, min(limit * k, 100), net)
+            base = _fetch(pool, sub, min(limit * k, 1000), net)
             if base:
                 agg = _agg(base, k)[-limit:]
                 if len(agg) > len(data):
@@ -550,6 +632,14 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
         _a = float(cs[0]["c"] or 0)
     if not _b and cs:
         _b = float(cs[-1]["c"] or 0)
+    if cs and _b > 0:
+        _lc = float(cs[-1]["c"] or 0)
+        if _lc > 0 and abs(_lc - _b) / _b > 0.15:
+            _kk = _b / _lc
+            cs = [dict(c, o=float(c.get("o") or c["c"]) * _kk,
+                       h=float(c.get("h") or c["c"]) * _kk,
+                       l=float(c.get("l") or c["c"]) * _kk,
+                       c=float(c["c"]) * _kk) for c in cs]
     x0, x1, y0, y1 = 44, 900, 152, 860
     if len(cs) >= 2:
         hi, lo = _band(cs)
@@ -565,28 +655,31 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
         def _y(v):
             t = (float(v) - lo) / ((hi - lo) or 1.0)
             return y1 - max(0.0, min(1.0, t)) * (y1 - y0)
-        for k in range(5):
-            gy = y0 + (y1 - y0) * k / 4
+        for k in range(4):
+            gy = y0 + (y1 - y0) * k / 3
             for gx in range(x0, x1, 16):
                 d.line([gx, gy, gx + 9, gy], fill="#161e29", width=1)
-            d.text((x1 + 26, gy - 8), _px(hi - (hi - lo) * k / 4), font=_f(15), fill=(96, 108, 124))
+            d.text((x1 + 26, gy - 8), _px(hi - (hi - lo) * k / 3), font=_f(15), fill=(96, 108, 124))
         _n = len(cs)
-        if _n >= 24:
-            step = (x1 - x0) / max(1, _n - 1)
-        else:
-            step = min(34.0, (x1 - x0) / max(1, _n - 1))
-        bw = max(3, min(9, int(step * 0.5)))
+        step = (x1 - x0) / max(1, _n - 1)
+        bw = max(4, min(20, int(step * 0.62)))
+        xs = []
         for i2, c in enumerate(cs):
             cx = x1 - (_n - 1 - i2) * step
-            o_ = float(c.get("o") or c["c"])
+            xs.append(cx)
             cl = float(c["c"])
+            if c.get("f"):
+                _yy = _y(cl)
+                d.rectangle([cx - bw / 2, _yy - 1, cx + bw / 2, _yy + 1], fill=(58, 70, 86))
+                continue
+            o_ = float(c.get("o") or cl)
             h_ = float(c.get("h") or cl)
             l_ = float(c.get("l") or cl)
-            col = (46, 204, 113) if cl >= o_ else (231, 76, 60)
+            col = (52, 226, 130) if cl >= o_ else (240, 88, 72)
             d.line([cx, _y(h_), cx, _y(l_)], fill=col, width=2)
             top, bot = _y(max(o_, cl)), _y(min(o_, cl))
-            if bot - top < 2:
-                bot = top + 2
+            if bot - top < 3:
+                bot = top + 3
             d.rectangle([cx - bw / 2, top, cx + bw / 2, bot], fill=col)
         if _a > 0:
             if lo <= _a <= hi:
@@ -601,10 +694,16 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
                 d.text((x0 + 9, y0 - 23), el, font=_f(14, True), fill=white)
         if _b > 0:
             py = _y(_b)
+            if _a > 0 and lo <= _a <= hi:
+                _ey2 = _y(_a)
+                if abs(py - _ey2) < 30:
+                    py = _ey2 - 30 if py <= _ey2 else _ey2 + 30
+                    py = min(max(py, y0 + 16), y1 - 16)
             l2 = _px(_b)
             t2 = d.textlength(l2, font=_f(17, True))
             d.rounded_rectangle([x1 - t2 - 22, py - 14, x1 - 6, py + 14], radius=6, fill=acc)
             d.text((x1 - t2 - 16, py - 11), l2, font=_f(17, True), fill=(8, 11, 16))
+        _xlabels(d, cs, xs, y1 - 14, tf)
         d.line([x0, y1, x1, y1], fill="#1b2230")
     elif _a > 0 and _b > 0:
         hi = max(_a, _b)
@@ -620,11 +719,11 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
         def _y(v):
             t = (float(v) - lo) / ((hi - lo) or 1.0)
             return y1 - max(0.0, min(1.0, t)) * (y1 - y0)
-        for k in range(5):
-            gy = y0 + (y1 - y0) * k / 4
+        for k in range(4):
+            gy = y0 + (y1 - y0) * k / 3
             for gx in range(x0, x1, 16):
                 d.line([gx, gy, gx + 9, gy], fill="#161e29", width=1)
-            d.text((x1 + 26, gy - 8), _px(hi - (hi - lo) * k / 4), font=_f(15), fill=(96, 108, 124))
+            d.text((x1 + 26, gy - 8), _px(hi - (hi - lo) * k / 3), font=_f(15), fill=(96, 108, 124))
         _py0 = _y(_a)
         _py1 = _y(_b)
         d.line([x0, _py0, x1, _py1], fill=acc, width=4)
@@ -1059,8 +1158,8 @@ def png(data: list, mint: str, tf: str, meta: dict | None = None, w: int = 1000,
         t = (float(v) - lo) / span
         return bot - max(0.0, min(1.0, t)) * (bot - top)
 
-    for i2 in range(5):
-        lv = lo + span * i2 / 4
+    for i2 in range(4):
+        lv = lo + span * i2 / 3
         yy = y(lv)
         d.line([(left, yy), (right, yy)], fill=(22, 29, 39))
         d.text((w - 10, yy), _pxf(lv), font=_f(11), fill=gray, anchor="rm")
@@ -1078,21 +1177,23 @@ def png(data: list, mint: str, tf: str, meta: dict | None = None, w: int = 1000,
         for px0, py0 in pts:
             d.ellipse([px0 - 5, py0 - 5, px0 + 5, py0 + 5], fill=accent)
     else:
-        if n >= 24:
-            step = (right - left) / n
-            off = step / 2
-        else:
-            step = min(38.0, (right - left) / max(1, n))
-            off = 0.0
-        bw = max(1.6, min(step * 0.55, 18))
+        step = (right - left) / n
+        off = step / 2
+        bw = max(2.6, min(step * 0.62, 20))
         vmax = max((c.get("v") or 0) for c in data) or 1.0
         vbot = h - 32
+        xs = []
         for i2, c in enumerate(data):
-            cx = (left + i2 * step + off) if n >= 24 else (right - (n - 1 - i2) * step - step / 2)
+            cx = (left + i2 * step + off) if n >= 40 else (left + i2 * step + off)
+            xs.append(cx)
+            if c.get("f"):
+                _yy = y(c["c"])
+                d.rectangle([cx - bw / 2, _yy - 1, cx + bw / 2, _yy + 1], fill=(58, 70, 86))
+                continue
             col = green if c["c"] >= c["o"] else red
             d.line([(cx, y(c["h"])), (cx, y(c["l"]))], fill=col, width=1)
             t, b = y(max(c["o"], c["c"])), y(min(c["o"], c["c"]))
-            d.rectangle([cx - bw / 2, t, cx + bw / 2, max(b, t + 2)], fill=col)
+            d.rectangle([cx - bw / 2, t, cx + bw / 2, max(b, t + 3)], fill=col)
             vh = (c.get("v") or 0) / vmax * volh
             if vh > 0.6:
                 d.rectangle([cx - bw / 2, vbot - vh, cx + bw / 2, vbot],
@@ -1101,11 +1202,12 @@ def png(data: list, mint: str, tf: str, meta: dict | None = None, w: int = 1000,
         pts = []
         for i2 in range(n):
             seg = closes[max(0, i2 - 19):i2 + 1]
-            _cx = (left + i2 * step + off) if n >= 24 else (right - (n - 1 - i2) * step - step / 2)
+            _cx = (left + i2 * step + off) if n >= 40 else (left + i2 * step + off)
             pts.append((_cx, y(sum(seg) / len(seg))))
-        if n >= 24:
+        if n >= 40:
             d.line(pts, fill=accent_d, width=4, joint="curve")
             d.line(pts, fill=accent, width=2, joint="curve")
+        _xlabels(d, data, xs, bot - 15, tf)
 
     last = data[-1]
     ly = y(last["c"])
@@ -1279,7 +1381,7 @@ def _warm_loop() -> None:
     while True:
         try:
             for _p in _live_pools():
-                for _tf in ("5", "15", "60", "240"):
+                for _tf in ("1", "5", "15", "60", "240", "D"):
                     try:
                         candles(_p, _tf, 90, "ton")
                     except Exception:
@@ -1287,11 +1389,16 @@ def _warm_loop() -> None:
         except Exception:
             pass
         try:
-            for _p in list(_TOUCH):
-                candles(_p, "15", 90, "ton")
+            _clean_cache()
         except Exception:
             pass
-        time.sleep(12)
+        try:
+            for _p in list(_TOUCH):
+                for _tf in ("5", "15", "60", "240", "D"):
+                    candles(_p, _tf, 90, "ton")
+        except Exception:
+            pass
+        time.sleep(6)
 
 
 def _start_warm() -> None:
