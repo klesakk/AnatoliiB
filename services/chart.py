@@ -641,7 +641,7 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
                        l=float(c.get("l") or c["c"]) * _kk,
                        c=float(c["c"]) * _kk) for c in cs]
     x0, x1, y0, y1 = 44, 900, 152, 860
-    if len(cs) >= 2:
+    if len(cs) >= 6:
         hi, lo = _band(cs)
         _sp = hi - lo
         for _v in (_a, _b):
@@ -705,9 +705,13 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
             d.text((x1 - t2 - 16, py - 11), l2, font=_f(17, True), fill=(8, 11, 16))
         _xlabels(d, cs, xs, y1 - 14, tf)
         d.line([x0, y1, x1, y1], fill="#1b2230")
-    elif _a > 0 and _b > 0:
-        hi = max(_a, _b)
-        lo = min(_a, _b)
+    elif _a > 0 or _b > 0 or cs:
+        _vals = [float(c["c"]) for c in cs if float(c.get("c") or 0) > 0]
+        if len(_vals) < 2:
+            _vals = _vals or [v for v in (_a, _b) if v > 0] or [1.0]
+            _vals = [_vals[0] * 0.998, _vals[-1]]
+        hi = max(_vals)
+        lo = min(_vals)
         if hi - lo <= (hi or 1.0) * 0.004:
             _p = (hi or 1.0) * 0.01
             hi += _p
@@ -724,19 +728,27 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
             for gx in range(x0, x1, 16):
                 d.line([gx, gy, gx + 9, gy], fill="#161e29", width=1)
             d.text((x1 + 26, gy - 8), _px(hi - (hi - lo) * k / 3), font=_f(15), fill=(96, 108, 124))
-        _py0 = _y(_a)
-        _py1 = _y(_b)
-        d.line([x0, _py0, x1, _py1], fill=acc, width=4)
-        d.ellipse([x1 - 7, _py1 - 7, x1 + 7, _py1 + 7], outline=acc, width=3)
-        for gx in range(x0, x1, 16):
-            d.line([gx, _py0, gx + 8, _py0], fill=(255, 255, 255, 160), width=2)
-        d.text((x0 + 6, _py0 - 19), "вход", font=_f(15, True), fill=white, anchor="la")
-        l2 = _px(_b)
-        t2 = d.textlength(l2, font=_f(17, True))
-        d.rounded_rectangle([x1 - t2 - 22, _py1 - 14, x1 - 6, _py1 + 14], radius=6, fill=acc)
-        d.text((x1 - t2 - 16, _py1 - 11), l2, font=_f(17, True), fill=(8, 11, 16))
-        d.text((x0 + 12, y0 + 12), "мало данных · свечи собираются",
-               font=_f(16), fill=soft)
+        _nv = len(_vals)
+        _st = (x1 - x0) / max(1, _nv - 1)
+        _pts = [(x0 + _i * _st, _y(_v)) for _i, _v in enumerate(_vals)]
+        d.line(_pts, fill=acc, width=4, joint="curve")
+        for _p2 in _pts[-2:]:
+            d.ellipse([_p2[0] - 4, _p2[1] - 4, _p2[0] + 4, _p2[1] + 4], fill=acc)
+        if _a > 0:
+            _ey = _y(_a)
+            for gx in range(x0, x1, 16):
+                d.line([gx, _ey, gx + 8, _ey], fill=(255, 255, 255, 160), width=2)
+            d.text((x0 + 6, _ey - 19), "вход", font=_f(15, True), fill=white, anchor="la")
+        if _b > 0:
+            _py = _y(_b)
+            if _a > 0 and abs(_py - _y(_a)) < 30:
+                _py = _y(_a) - 30 if _py <= _y(_a) else _y(_a) + 30
+                _py = min(max(_py, y0 + 16), y1 - 16)
+            l2 = _px(_b)
+            t2 = d.textlength(l2, font=_f(17, True))
+            d.rounded_rectangle([x1 - t2 - 22, _py - 14, x1 - 6, _py + 14], radius=6, fill=acc)
+            d.text((x1 - t2 - 16, _py - 11), l2, font=_f(17, True), fill=(8, 11, 16))
+        d.text((x0 + 12, y0 + 12), "мало данных · свечи собираются", font=_f(16), fill=soft)
         d.line([x0, y1, x1, y1], fill="#1b2230")
     else:
         d.text((w / 2, 380), "нет данных по свечам", font=_f(24), fill=soft, anchor="mm")
@@ -973,7 +985,7 @@ def pos_png(pnl_pct: float, spent: float, tokens: float, unit: str, sym: str, si
     d.text((56, base + 134), "цена %s %s" % (_px(price_px), unit),
            font=_f(17), fill=(118, 130, 146))
 
-    if isinstance(chart, (list, tuple)) and len(chart) > 1:
+    if isinstance(chart, (list, tuple)) and len(chart) > 0:
         vals = []
         for x in list(chart)[-90:]:
             if isinstance(x, dict):

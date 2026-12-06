@@ -140,7 +140,7 @@ def _hit_kb(mint: str, pid: int):
 
 
 def _hit_text(tag: str, mint: str, amt: int, info: dict, sig: str,
-              src: str = "") -> str:
+              src: str = "", tax: int = 0) -> str:
     pair = info.get("pair") or {}
     sym = _esc(info.get("symbol") or "?")[:24]
     name = _esc(info.get("name") or "")[:48]
@@ -164,6 +164,8 @@ def _hit_text(tag: str, mint: str, amt: int, info: dict, sig: str,
         if liq:
             out.append(f"ликвидность <b>${TI.compact(liq)}</b>")
     out.append(f"вход <b>{amt / NANO:g} TON</b>")
+    if tax:
+        out.append(f"налог на выход <b>{tax / 100:g}%</b>")
     if tag == "деплойер":
         out.append("<i>минт от кошелька-деплойера, вход по сигналу</i>")
     elif tag == "копия":
@@ -171,13 +173,16 @@ def _hit_text(tag: str, mint: str, amt: int, info: dict, sig: str,
     else:
         out.append("<i>свежий пул, следи за ценой</i>")
     out.append(DIVS)
+    if tag in ("снайп", "деплойер"):
+        out.append("<i>кривая берёт 0.1 TON на вход · налог 10% на выход</i>")
     if sig:
         out.append(f'<a href="https://tonviewer.com/message/{sig}">транзакция</a>')
     return "\n".join(out)
 
 
 async def _buy_ton(bot, cfg, uid: int, mint: str, nano: int, tag: str,
-                   liq: float = 0.0, dex: str = "", src: str = "") -> None:
+                   liq: float = 0.0, dex: str = "", src: str = "",
+                   tax: int = 0) -> None:
     def work():
         nonlocal dex
         c = db.connect(cfg.db_path)
@@ -299,7 +304,7 @@ async def _buy_ton(bot, cfg, uid: int, mint: str, nano: int, tag: str,
         info = await asyncio.to_thread(TI.fetch, mint)
     except Exception:
         pass
-    await _say(bot, uid, _hit_text(tag, mint, amt, info, sig, src), _hit_kb(mint, pid))
+    await _say(bot, uid, _hit_text(tag, mint, amt, info, sig, src, tax), _hit_kb(mint, pid))
     if len(res) > 6:
         asyncio.create_task(_confirm(bot, cfg, uid, pid, res[6], res[5], res[4]))
 
@@ -601,6 +606,7 @@ async def snipe_loop(bot, cfg, slip: int):
                         "mode": _u0.get("mode") or "fix",
                         "pct": int(_u0.get("pct") or 5),
                         "max_open": int(_u0.get("max_open") or 0),
+                        "max_tax": int(_u0.get("max_tax") or 0),
                         "max_age": int(_u0.get("max_age") or 1800)}
             if active:
                 _pools = await _new_pools()
@@ -625,8 +631,10 @@ async def snipe_loop(bot, cfg, slip: int):
                     if len(seen) > 4000:
                         for _k in sorted(seen, key=seen.get)[:2000]:
                             seen.pop(_k, None)
+                    _tax = 0
                     try:
-                        await asyncio.to_thread(TT.bonding_data, mint)
+                        _bd = await asyncio.to_thread(TT.bonding_data, mint)
+                        _tax = int(_bd[5]) * 10
                     except Exception:
                         _dx = (p.get("dex") or "")
                         if _dx != "hot" and "ston" not in _dx:
@@ -645,6 +653,9 @@ async def snipe_loop(bot, cfg, slip: int):
                         for uid, u in active.items():
                             if liq and liq < int(u.get("min_liq", 300)):
                                 continue
+                            _mt = int(u.get("max_tax", 0))
+                            if _mt > 0 and _tax > _mt:
+                                continue
                             if await asyncio.to_thread(_has_open, cfg, uid, mint):
                                 continue
                             _cap = int(u.get("max_open") or 0)
@@ -654,12 +665,12 @@ async def snipe_loop(bot, cfg, slip: int):
                             _v = (int(u.get("amount") or 10_000_000) if _m == "fix"
                                   else max(1, int(u.get("pct", 5))))
                             _amt = await asyncio.to_thread(_size_from, cfg, uid, _m, _v)
-                            if _amt < 1_000_000:
+                            if _amt < 500_000_000:
                                 continue
                             _dep = HOTD.get(mint) or ""
                             jobs.append(_guarded(bot, cfg, uid, mint, _amt,
                                                  "деплойер" if _dep else "снайп",
-                                                 liq, p.get("dex", ""), _dep))
+                                                 liq, p.get("dex", ""), _dep, _tax))
                         if jobs:
                             bought.add(mint)
                             await asyncio.gather(*jobs, return_exceptions=True)

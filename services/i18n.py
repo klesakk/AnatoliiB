@@ -2571,3 +2571,18 @@ _B.sort(key=lambda x: -x[0])
 _EXTRA_PAT = re.compile("|".join(_p for _, _p in _B), re.I)
 
 _EXTRA.update({"часть": {"en": "part", "zh": "部分", "es": "parte", "tr": "kısım"}, "прошла": {"en": "passed", "zh": "通过", "es": "pasó", "tr": "geçti"}, "подтвердилась": {"en": "confirmed", "zh": "确认", "es": "confirmada", "tr": "onaylandı"}, "отправка": {"en": "sending", "zh": "发送", "es": "envío", "tr": "gönderim"}, "кривая": {"en": "curve", "zh": "曲线", "es": "curva", "tr": "eğri"}})
+
+
+_EXTRA.update({
+    "кривая": "curve",
+    "берёт": "takes",
+})
+
+_EXTRA["часов"] = {"ru": "часов", "en": "hours"}
+
+for _k in [k for k, v in _EXTRA.items() if isinstance(v, str)]:
+    _EXTRA[_k] = {"ru": _k, "en": _EXTRA[_k]}
+
+_EXTRA.update({"токена": {"en": "token"}, "снайпах": {"en": "snipes"}, "мы": {"en": "we"}, "берём": {"en": "take"}, "любой": {"en": "any"}})
+
+_EXTRA.update({"комиссии": {"en": "fees"}, "наши": {"en": "our"}, "контракт": {"en": "contract"}, "забирает": {"en": "takes"}, "фиксированные": {"en": "fixed"}, "каждой": {"en": "each"}, "покупки": {"en": "buy"}, "продажи": {"en": "sell"}, "снайпах": {"en": "snipes"}, "наш": {"en": "our"}, "выключен": {"en": "off"}, "берём": {"en": "take"}, "ничего": {"en": "nothing"}, "что": {"en": "that"}, "это": {"en": "this"}, "значит": {"en": "means"}, "деньгам": {"en": "money"}, "входе": {"en": "entry"}, "сразу": {"en": "immediately"}, "уходит": {"en": "goes"}, "чтобы": {"en": "to"}, "выйти": {"en": "exit"}, "ноль": {"en": "zero"}, "нужен": {"en": "need"}, "рост": {"en": "growth"}, "около": {"en": "about"}, "мелких": {"en": "small"}, "входах": {"en": "entries"}, "порог": {"en": "threshold"}, "доходит": {"en": "reaches"}, "выше": {"en": "higher"}, "при": {"en": "at"}, "по": {"en": "by"}, "на": {"en": "on"}, "мы": {"en": "we"}, "не": {"en": "not"}})

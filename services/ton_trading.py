@@ -1048,8 +1048,18 @@ def sell(conn, cfg, wallet_id, mint, amount_raw, slip_bps=SLIP_BPS):
     if int(q.get("ver") or 2) == 1:
         body = _swap_body_v1(row["address"], q["min_out"], q["ask_wallet"])
     else:
+        _src = ""
+        try:
+            _pr = conn.execute(
+                "SELECT source FROM positions WHERE wallet_id = ? AND mint = ?"
+                " AND status = 'open' ORDER BY id DESC LIMIT 1",
+                (wallet_id, mint)).fetchone()
+            _src = ((_pr["source"] if _pr else "") or "")
+        except Exception:
+            _src = ""
+        _rf = 0 if _src in ("снайп", "деплойер") else int(FEE_BPS or 0)
         body = _swap_body(row["address"], q["min_out"], q["ask_wallet"],
-                          referral=REFERRAL, ref_fee=int(FEE_BPS or 0), fwd_gas=q.get("fwd") or 0)
+                          referral=REFERRAL, ref_fee=_rf, fwd_gas=q.get("fwd") or 0)
     payload = _transfer(q["router"], amount_raw, row["address"], q["fwd"], body)
     res = _send(phrase, row["derivation_index"], owner_wallet, q["value"], payload,
           row["version"] or "", reserve=1_000_000)
