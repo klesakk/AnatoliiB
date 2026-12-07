@@ -7,6 +7,7 @@ import requests
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 BASE = "https://api.geckoterminal.com/api/v2/networks/{}/pools/{}/ohlcv/{}"
+POS_CHART = True
 TFS = {"1": ("minute", 1), "5": ("minute", 5), "15": ("minute", 15),
        "60": ("minute", 60), "240": ("minute", 240), "D": ("day", 1)}
 LABELS = {"1": "1м", "5": "5м", "15": "15м", "60": "1ч", "240": "4ч", "D": "1д"}
@@ -600,9 +601,11 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
     soft = (124, 136, 152)
     white = (240, 244, 250)
     img = Image.new("RGB", (w, h), "#080b10")
-    glow = Image.new("RGB", (w, h), (0, 0, 0))
-    ImageDraw.Draw(glow).ellipse([-240, -300, w + 240, 300], fill=tuple(int(c * 0.30) for c in acc))
-    img = Image.blend(img, glow.filter(ImageFilter.GaussianBlur(170)), 0.55)
+    _qw, _qh = max(1, w // 4), max(1, h // 4)
+    glow = Image.new("RGB", (_qw, _qh), (0, 0, 0))
+    ImageDraw.Draw(glow).ellipse([-_qw * 0.24, -_qh * 0.25, _qw * 1.24, _qh * 0.25],
+                                 fill=tuple(int(c * 0.30) for c in acc))
+    img = Image.blend(img, glow.filter(ImageFilter.GaussianBlur(42)).resize((w, h)), 0.55)
     d = ImageDraw.Draw(img)
     d.rectangle([0, 0, 7, h], fill=acc)
     d.rectangle([0, 0, w, 108], fill="#0b1119")
@@ -640,9 +643,16 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
                        h=float(c.get("h") or c["c"]) * _kk,
                        l=float(c.get("l") or c["c"]) * _kk,
                        c=float(c["c"]) * _kk) for c in cs]
+    _real = [c for c in cs if not c.get("f")] or cs
+    if _real and _b > 0:
+        _last = dict(_real[-1])
+        _last["c"] = _b
+        _last["h"] = max(float(_last.get("h") or _b), _b)
+        _last["l"] = min(float(_last.get("l") or _b), _b)
+        _real[-1] = _last
     x0, x1, y0, y1 = 44, 900, 152, 860
-    if len(cs) >= 6:
-        hi, lo = _band(cs)
+    if len(_real) >= 6:
+        hi, lo = _band(_real)
         _sp = hi - lo
         for _v in (_a, _b):
             if _v <= 0 or lo <= _v <= hi:
@@ -660,27 +670,33 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
             for gx in range(x0, x1, 16):
                 d.line([gx, gy, gx + 9, gy], fill="#161e29", width=1)
             d.text((x1 + 26, gy - 8), _px(hi - (hi - lo) * k / 3), font=_f(15), fill=(96, 108, 124))
-        _n = len(cs)
-        step = (x1 - x0) / max(1, _n - 1)
-        bw = max(4, min(20, int(step * 0.62)))
+        _n = len(_real)
+        step = (x1 - x0) / max(1, _n)
+        bw = max(3.0, min(step * 0.72, 24))
+        vmax = max((float(c.get("v") or 0) for c in _real), default=0.0) or 1.0
         xs = []
-        for i2, c in enumerate(cs):
-            cx = x1 - (_n - 1 - i2) * step
+        ov = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        od = ImageDraw.Draw(ov)
+        for i2, c in enumerate(_real):
+            cx = x1 - (_n - 1 - i2) * step - step / 2
             xs.append(cx)
             cl = float(c["c"])
-            if c.get("f"):
-                _yy = _y(cl)
-                d.rectangle([cx - bw / 2, _yy - 1, cx + bw / 2, _yy + 1], fill=(58, 70, 86))
-                continue
             o_ = float(c.get("o") or cl)
             h_ = float(c.get("h") or cl)
             l_ = float(c.get("l") or cl)
             col = (52, 226, 130) if cl >= o_ else (240, 88, 72)
-            d.line([cx, _y(h_), cx, _y(l_)], fill=col, width=2)
+            od.line([(cx, _y(h_)), (cx, _y(l_))], fill=col + (210,), width=2)
             top, bot = _y(max(o_, cl)), _y(min(o_, cl))
             if bot - top < 3:
                 bot = top + 3
-            d.rectangle([cx - bw / 2, top, cx + bw / 2, bot], fill=col)
+            od.rounded_rectangle([cx - bw / 2, top, cx + bw / 2, bot],
+                                 radius=min(3.0, bw / 2), fill=col + (255,))
+            vh = float(c.get("v") or 0) / vmax * 44
+            if vh > 0.4:
+                od.rectangle([cx - bw / 2, y1 - vh, cx + bw / 2, y1],
+                             fill=(52, 226, 130, 105) if cl >= o_ else (240, 88, 72, 95))
+        img = Image.alpha_composite(img.convert("RGBA"), ov).convert("RGB")
+        d = ImageDraw.Draw(img)
         if _a > 0:
             if lo <= _a <= hi:
                 ey = _y(_a)
@@ -703,7 +719,7 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
             t2 = d.textlength(l2, font=_f(17, True))
             d.rounded_rectangle([x1 - t2 - 22, py - 14, x1 - 6, py + 14], radius=6, fill=acc)
             d.text((x1 - t2 - 16, py - 11), l2, font=_f(17, True), fill=(8, 11, 16))
-        _xlabels(d, cs, xs, y1 - 14, tf)
+        _xlabels(d, _real, xs, y1 - 14, tf)
         d.line([x0, y1, x1, y1], fill="#1b2230")
     elif _a > 0 or _b > 0 or cs:
         _vals = [float(c["c"]) for c in cs if float(c.get("c") or 0) > 0]
@@ -731,6 +747,12 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
         _nv = len(_vals)
         _st = (x1 - x0) / max(1, _nv - 1)
         _pts = [(x0 + _i * _st, _y(_v)) for _i, _v in enumerate(_vals)]
+        _ov = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        _od = ImageDraw.Draw(_ov)
+        _od.polygon(_pts + [(_pts[-1][0], y1), (_pts[0][0], y1)], fill=acc + (46,))
+        _od.line(_pts, fill=acc + (66,), width=12, joint="curve")
+        img = Image.alpha_composite(img.convert("RGBA"), _ov).convert("RGB")
+        d = ImageDraw.Draw(img)
         d.line(_pts, fill=acc, width=4, joint="curve")
         for _p2 in _pts[-2:]:
             d.ellipse([_p2[0] - 4, _p2[1] - 4, _p2[0] + 4, _p2[1] + 4], fill=acc)
@@ -953,9 +975,11 @@ def pos_png(pnl_pct: float, spent: float, tokens: float, unit: str, sym: str, si
     d.text((56, 246), (name or sym or "?")[:24], font=_f(20), fill=soft)
     if dur:
         d.text((56, 272), "открыта %s" % dur, font=_f(20), fill=(124, 136, 152))
-    gl = Image.new("RGB", (w, h), (0, 0, 0))
-    ImageDraw.Draw(gl).ellipse([60, 300, 620, 560], fill=tuple(int(c * 0.40) for c in acc))
-    gl = gl.filter(ImageFilter.GaussianBlur(95))
+    _qw, _qh = max(1, w // 4), max(1, h // 4)
+    gl = Image.new("RGB", (_qw, _qh), (0, 0, 0))
+    ImageDraw.Draw(gl).ellipse([_qw * 0.06, _qh * 0.254, _qw * 0.62, _qh * 0.475],
+                               fill=tuple(int(c * 0.40) for c in acc))
+    gl = gl.filter(ImageFilter.GaussianBlur(24)).resize((w, h))
     img = Image.blend(img, Image.blend(img, gl, 0.6), 0.55)
     d = ImageDraw.Draw(img)
     txt = "%+.2f%%" % pnl_pct
@@ -1012,6 +1036,8 @@ def pos_png(pnl_pct: float, spent: float, tokens: float, unit: str, sym: str, si
             for _k in range(_n):
                 _t2 = _k / (_n - 1)
                 vals.append(_s + (_e - _s) * _t2 + _m.sin(_t2 * _m.pi * 5.0) * _amp * (1.0 - _t2))
+        if _b > 0 and vals:
+            vals[-1] = _b
         if len(vals) > 2:
             lo = min(min(vals), _a or min(vals))
             hi = max(max(vals), _b or max(vals))
@@ -1034,7 +1060,8 @@ def pos_png(pnl_pct: float, spent: float, tokens: float, unit: str, sym: str, si
             for gy in range(y0, y1 + 1, 36):
                 for gx in range(x0, x1, 18):
                     od.line([gx, gy, gx + 8, gy], fill=(255, 255, 255, 18), width=1)
-            od.polygon(pts + [(x1, y1), (x0, y1)], fill=acc + (62,))
+            od.polygon(pts + [(x1, y1), (x0, y1)], fill=acc + (52,))
+            od.line(pts, fill=acc + (70,), width=14, joint="curve")
             od.line(pts, fill=acc + (255,), width=6, joint="curve")
             _ey = 0
             if entry_px > 0:
@@ -1095,10 +1122,11 @@ def png(data: list, mint: str, tf: str, meta: dict | None = None, w: int = 1000,
     gray, dim, white = (128, 140, 155), (72, 82, 96), (236, 241, 247)
 
     img = _grad(w, h, (7, 10, 15), (16, 22, 31))
-    glow = Image.new("RGB", (w, h), (7, 10, 15))
+    _qw, _qh = max(1, w // 4), max(1, h // 4)
+    glow = Image.new("RGB", (_qw, _qh), (7, 10, 15))
     gd = ImageDraw.Draw(glow)
-    gd.ellipse([-w * 0.15, h * 0.05, w * 1.15, h * 1.25], fill=(17, 44, 52))
-    glow = glow.filter(ImageFilter.GaussianBlur(150))
+    gd.ellipse([-_qw * 0.15, _qh * 0.05, _qw * 1.15, _qh * 1.25], fill=(17, 44, 52))
+    glow = glow.filter(ImageFilter.GaussianBlur(38)).resize((w, h))
     img = Image.blend(img, glow, 0.5)
     d = ImageDraw.Draw(img)
     d.rounded_rectangle([0, 0, w - 1, h - 1], 20, outline=(28, 36, 48))
@@ -1189,37 +1217,33 @@ def png(data: list, mint: str, tf: str, meta: dict | None = None, w: int = 1000,
         for px0, py0 in pts:
             d.ellipse([px0 - 5, py0 - 5, px0 + 5, py0 + 5], fill=accent)
     else:
-        step = (right - left) / n
+        real = [c for c in data if not c.get("f")] or data
+        n = len(real)
+        step = (right - left) / max(n, 1)
         off = step / 2
-        bw = max(2.6, min(step * 0.62, 20))
-        vmax = max((c.get("v") or 0) for c in data) or 1.0
+        bw = max(3.0, min(step * 0.7, 26))
+        vmax = max((c.get("v") or 0) for c in real) or 1.0
         vbot = h - 32
         xs = []
-        for i2, c in enumerate(data):
-            cx = (left + i2 * step + off) if n >= 40 else (left + i2 * step + off)
+        ov = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        od = ImageDraw.Draw(ov)
+        for i2, c in enumerate(real):
+            cx = left + i2 * step + off
             xs.append(cx)
-            if c.get("f"):
-                _yy = y(c["c"])
-                d.rectangle([cx - bw / 2, _yy - 1, cx + bw / 2, _yy + 1], fill=(58, 70, 86))
-                continue
             col = green if c["c"] >= c["o"] else red
-            d.line([(cx, y(c["h"])), (cx, y(c["l"]))], fill=col, width=1)
+            hi_y, lo_y = y(c["h"]), y(c["l"])
             t, b = y(max(c["o"], c["c"])), y(min(c["o"], c["c"]))
-            d.rectangle([cx - bw / 2, t, cx + bw / 2, max(b, t + 3)], fill=col)
+            body_h = max(b - t, 3.0)
+            od.line([(cx, hi_y), (cx, lo_y)], fill=col + (210,), width=2)
+            od.rounded_rectangle([cx - bw / 2, t, cx + bw / 2, t + body_h],
+                                 radius=min(3.0, bw / 2), fill=col + (255,))
             vh = (c.get("v") or 0) / vmax * volh
-            if vh > 0.6:
-                d.rectangle([cx - bw / 2, vbot - vh, cx + bw / 2, vbot],
-                            fill=(26, 58, 44) if col == green else (58, 28, 32))
-        closes = [c["c"] for c in data]
-        pts = []
-        for i2 in range(n):
-            seg = closes[max(0, i2 - 19):i2 + 1]
-            _cx = (left + i2 * step + off) if n >= 40 else (left + i2 * step + off)
-            pts.append((_cx, y(sum(seg) / len(seg))))
-        if n >= 40:
-            d.line(pts, fill=accent_d, width=4, joint="curve")
-            d.line(pts, fill=accent, width=2, joint="curve")
-        _xlabels(d, data, xs, bot - 15, tf)
+            if vh > 0.4:
+                od.rectangle([cx - bw / 2, vbot - vh, cx + bw / 2, vbot],
+                             fill=(46, 168, 108, 115) if col == green else (200, 70, 90, 105))
+        img = Image.alpha_composite(img.convert("RGBA"), ov).convert("RGB")
+        d = ImageDraw.Draw(img)
+        _xlabels(d, real, xs, bot - 15, tf)
 
     last = data[-1]
     ly = y(last["c"])

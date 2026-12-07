@@ -1132,9 +1132,17 @@ def token_balance(addr, mint):
 def token_meta(mint):
     d = ton._get(f"/v2/jettons/{ton.raw(mint)}", ttl=60) or {}
     md = d.get("metadata") or {}
+    h = int(d.get("holders_count") or 0)
+    if not h:
+        try:
+            hd = ton._get(f"/v2/jettons/{ton.raw(mint)}/holders",
+                          {"limit": 1, "offset": 0}, ttl=120) or {}
+            h = int(hd.get("total") or 0)
+        except Exception:
+            h = 0
     return {"name": md.get("name") or "", "symbol": md.get("symbol") or "",
             "image": md.get("image") or "", "decimals": int(md.get("decimals") or 9),
-            "holders": int(d.get("holders_count") or 0)}
+            "holders": h}
 
 
 def sell_pct(conn, cfg, wallet_id, mint, pct, slip_bps=SLIP_BPS):

@@ -1030,7 +1030,7 @@ async def cb_slipx(cb: CallbackQuery, state: FSMContext):
                  f"{em('bolt','⚡️')} <b>Своё проскальзывание</b>\n{DIV}\n"
                  "Введи процент от 0.1 до 50.\n<i>например 7.5</i>",
                  InlineKeyboardMarkup(inline_keyboard=[
-                     [Btn("Назад", "set:slip", "hist", "primary")]]))
+                     [Btn("Назад", f"res:{STATE_DATA.get(cb.from_user.id, {}).get('mint')}" if STATE_DATA.get(cb.from_user.id, {}).get("mint") else "set:slip", "hist", "primary")]]))
 
 @dp.message(S.slip_val, ~F.text.startswith("/"))
 async def st_slip_val(m: Message, state: FSMContext):
@@ -1057,7 +1057,7 @@ async def st_slip_val(m: Message, state: FSMContext):
 
     await asyncio.to_thread(work)
     await state.clear()
-    back = STATE_DATA.get(uid, {}).pop("slip_back", None)
+    back = STATE_DATA.get(uid, {}).pop("slip_back", None) or STATE_DATA.get(uid, {}).get("mint")
     if back:
         await show_card(m.bot, uid, chat_id, back)
     else:
@@ -4555,7 +4555,7 @@ def _hold(meta: dict) -> int:
         v = int(meta.get("holders") or 0)
     except Exception:
         return 0
-    if v < 0 or v > 1_000_000:
+    if v < 0 or v > 20_000_000:
         return 0
     return v
 
@@ -4785,8 +4785,7 @@ def pos_caption(m) -> str:
         rows.append(("Ликв", "$" + _kfmt(m["ex"]["liq"])))
     if m["ex"].get("vol24"):
         rows.append(("Объём", "$" + _kfmt(m["ex"]["vol24"])))
-    if m["holders"]:
-        rows.append(("Холдеры", "{:,}".format(m["holders"]).replace(",", " ")))
+    rows.append(("Холдеры", "{:,}".format(m["holders"]).replace(",", " ") if m["holders"] else "—"))
     if m["dur"]:
         rows.append(("Держу", m["dur"]))
     if m.get("tok0"):
@@ -4847,7 +4846,7 @@ async def ton_pos_card(uid: int, pid: int, sig: str = "", fresh: bool = False):
     if hit:
         path = hit
         _stale = time.time() - _CHART_AT.get(pid, 0) >= 12
-    if not path and len(m["ohlc"] or []) >= 2:
+    if not path:
         rng_pct = 0.0
         if m["hi24"] > m["lo24"]:
             rng_pct = max(0.0, min(100.0, (m["px"] - m["lo24"]) / (m["hi24"] - m["lo24"]) * 100))
@@ -5477,7 +5476,7 @@ async def screen_field(bot: Bot, uid: int, chat_id: int, field: str):
                 [_mk(cur, v * 100, f"{v}%", f"v:slip:{v * 100}", "bolt") for v in (1, 3, 5)],
                 [_mk(cur, v * 100, f"{v}%", f"v:slip:{v * 100}", "bolt") for v in (10, 20, 50)],
                 [Btn("Своё значение", "slipx", "set", "primary")],
-                [Btn("Назад", "m:lim", "hist", "primary")]]
+                [Btn("Назад", f"res:{STATE_DATA.get(uid, {}).get('mint')}" if STATE_DATA.get(uid, {}).get("mint") else "m:lim", "hist", "primary")]]
         await render(bot, chat_id, uid,
                      f"<b>Проскальзывание</b>\n{DIV}\n{st}\n"
                      "<i>Авто подбирает допуск по размеру сделки — так входит без проблем.</i>\n"
@@ -5582,6 +5581,8 @@ async def cb_set_value(cb: CallbackQuery):
                              [Btn("К карточке", f"res:{_mint2}", "back", "primary")]]))
             return
     back = STATE_DATA.get(cb.from_user.id, {}).pop("slip_back", None)
+    if field == "slip" and not back:
+        back = STATE_DATA.get(cb.from_user.id, {}).get("mint")
     if field == "slip" and back:
         await cb.answer("сохранено")
         await show_card(cb.bot, cb.from_user.id, cb.message.chat.id, back)
