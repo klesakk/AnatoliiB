@@ -8166,6 +8166,30 @@ async def st_ai_msg(m: Message, state: FSMContext):
                     for x in _tr)
         except Exception:
             pass
+    def _hist():
+        c = _conn()
+        try:
+            c.execute("CREATE TABLE IF NOT EXISTS ai_history (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                      " telegram_id INTEGER, q TEXT, a TEXT, ts INTEGER)")
+            rows = [dict(x) for x in c.execute(
+                "SELECT q, a FROM ai_history WHERE telegram_id = ? ORDER BY id DESC LIMIT 8",
+                (uid,))]
+            return list(reversed(rows))
+        finally:
+            c.close()
+
+    def _remember(a):
+        c = _conn()
+        try:
+            c.execute("INSERT INTO ai_history (telegram_id, q, a, ts) VALUES (?,?,?,?)",
+                      (uid, q[:500], (a or "")[:800], int(time.time())))
+            c.execute("DELETE FROM ai_history WHERE telegram_id = ? AND id NOT IN"
+                      " (SELECT id FROM ai_history WHERE telegram_id = ? ORDER BY id DESC LIMIT 30)",
+                      (uid, uid))
+            c.commit()
+        finally:
+            c.close()
+
     kb = back_btn(uid) + [[Btn("Меню", "m:main", "home")]]
     await m.bot.send_chat_action(chat_id, "typing")
     sym = (((STATE_DATA.get(uid, {}).get("info") or {}).get("pair") or {})
@@ -8174,7 +8198,8 @@ async def st_ai_msg(m: Message, state: FSMContext):
     await render(m.bot, chat_id, uid, f"{head}\n{DIV}\n<i>генерирую ответ…</i>",
                  InlineKeyboardMarkup(inline_keyboard=kb))
     try:
-        answer = await asyncio.to_thread(AI.ask, q, ctx, lang_of(uid))
+        hist = await asyncio.to_thread(_hist)
+        answer = await asyncio.to_thread(AI.ask, q, ctx, lang_of(uid), hist)
     except Exception:
         await render(m.bot, chat_id, uid,
                      f"{em('cross','❌')} <b>Не смог ответить</b>\n\n<i>попробуй ещё раз</i>",
@@ -8185,6 +8210,7 @@ async def st_ai_msg(m: Message, state: FSMContext):
                  f"<i>{i18n.localize(lang_of(uid), 'осталось:')} {_q(used, limit)} · "
                  f"{i18n.localize(lang_of(uid), 'пиши ещё')}</i>",
                  InlineKeyboardMarkup(inline_keyboard=kb))
+    await asyncio.to_thread(_remember, answer)
 
 
 if __name__ == "__main__":

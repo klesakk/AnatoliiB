@@ -2590,3 +2590,6 @@ _EXTRA.update({"токена": {"en": "token"}, "снайпах": {"en": "snipes
 _EXTRA.update({"комиссии": {"en": "fees"}, "наши": {"en": "our"}, "контракт": {"en": "contract"}, "забирает": {"en": "takes"}, "фиксированные": {"en": "fixed"}, "каждой": {"en": "each"}, "покупки": {"en": "buy"}, "продажи": {"en": "sell"}, "снайпах": {"en": "snipes"}, "наш": {"en": "our"}, "выключен": {"en": "off"}, "берём": {"en": "take"}, "ничего": {"en": "nothing"}, "что": {"en": "that"}, "это": {"en": "this"}, "значит": {"en": "means"}, "деньгам": {"en": "money"}, "входе": {"en": "entry"}, "сразу": {"en": "immediately"}, "уходит": {"en": "goes"}, "чтобы": {"en": "to"}, "выйти": {"en": "exit"}, "ноль": {"en": "zero"}, "нужен": {"en": "need"}, "рост": {"en": "growth"}, "около": {"en": "about"}, "мелких": {"en": "small"}, "входах": {"en": "entries"}, "порог": {"en": "threshold"}, "доходит": {"en": "reaches"}, "выше": {"en": "higher"}, "при": {"en": "at"}, "по": {"en": "by"}, "на": {"en": "on"}, "мы": {"en": "we"}, "не": {"en": "not"}})
 
 _EXTRA.update({"диапазон": {"en": "range"}})
+_EXTRA.update({"хороший": {"en": "good", "zh": "好", "es": "bueno", "tr": "iyi"}})
+_EXTRA.update({"пользоваться": {"en": "to use", "zh": "使用", "es": "usar", "tr": "kullanmak"}})
+_EXTRA_PAT = re.compile("|".join(_p for _, _p in _B), re.I)
