@@ -46,6 +46,25 @@ def open_rows(conn, wallet_id: int):
         (wallet_id,)).fetchall()
 
 
+def merge_open(conn, wallet_id: int, mint: str, add_raw: int, add_spent: int, dec=None):
+    r = conn.execute(
+        "SELECT id, amount_raw, spent_lamports FROM positions"
+        " WHERE wallet_id = ? AND mint = ? AND status = 'open'"
+        " ORDER BY id DESC LIMIT 1", (wallet_id, mint)).fetchone()
+    if not r:
+        return None
+    pid = int(r["id"])
+    amt = int(r["amount_raw"] or 0) + int(add_raw or 0)
+    sp = int(r["spent_lamports"] or 0) + int(add_spent or 0)
+    ep = None
+    if amt and dec:
+        ep = (sp / 1e9) / (amt / 10 ** int(dec))
+    conn.execute(
+        "UPDATE positions SET amount_raw=?, amount_start=?, spent_lamports=?,"
+        " spent_start=?, entry_price=?, token_decimals=? WHERE id=?",
+        (str(amt), str(amt), sp, sp, ep, dec, pid))
+    return pid
+
 def _chain(row) -> str:
     try:
         return row["chain"] or "sol"

@@ -8,6 +8,7 @@ import services.ton as ton
 import services.ton_trading as TT
 import services.tokeninfo as TI
 import services.limits as L
+import services.positions as P
 
 GECKO_NEW = "https://api.geckoterminal.com/api/v2/networks/ton/new_pools"
 TONAPI = "https://tonapi.io"
@@ -30,6 +31,20 @@ def _load(path: str) -> dict:
             return json.load(f)
     except Exception:
         return {}
+
+
+_IC: dict = {}
+
+
+def _info(mint: str) -> dict:
+    hit = _IC.get(mint)
+    if hit and time.time() - hit[0] < 20:
+        return hit[1]
+    v = TI.fetch(mint)
+    if len(_IC) > 400:
+        _IC.clear()
+    _IC[mint] = (time.time(), v)
+    return v
 
 
 async def _say(bot, uid: int, text: str, kb=None):
@@ -252,13 +267,20 @@ async def _buy_ton(bot, cfg, uid: int, mint: str, nano: int, tag: str,
                 else:
                     r = TT.buy(c, cfg, w["id"], mint, amt, slip, quick=True, have_hint=bal)
             got = int(r.get("filled") or r.get("out_raw") or 0)
-            c.execute(
-                "INSERT INTO positions (wallet_id, mint, amount_raw, amount_start,"
-                " spent_lamports, spent_start, status, source, source_addr)"
-                " VALUES (?,?,?,?,?,?,'open',?,?)",
-                (w["id"], mint, got, got, amt, amt, tag, src))
-            c.commit()
-            pid = c.execute("SELECT last_insert_rowid()").fetchone()[0]
+            _mp = P.merge_open(c, w["id"], mint, got, amt)
+            if _mp is None:
+                c.execute(
+                    "INSERT INTO positions (wallet_id, mint, amount_raw, amount_start,"
+                    " spent_lamports, spent_start, status, source, source_addr)"
+                    " VALUES (?,?,?,?,?,?,'open',?,?)",
+                    (w["id"], mint, got, got, amt, amt, tag, src))
+                c.commit()
+                pid = c.execute("SELECT last_insert_rowid()").fetchone()[0]
+            else:
+                c.execute("UPDATE positions SET source=?, source_addr=? WHERE id=?",
+                          (tag, src, _mp))
+                c.commit()
+                pid = _mp
             _bal_drop(w["id"])
             return ("ok", r.get("hash") or r["wallet"], amt, pid, base, mint, w["address"])
         finally:
@@ -301,7 +323,7 @@ async def _buy_ton(bot, cfg, uid: int, mint: str, nano: int, tag: str,
     pid = res[3] if len(res) > 3 else 0
     info = {}
     try:
-        info = await asyncio.to_thread(TI.fetch, mint)
+        info = await asyncio.to_thread(_info, mint)
     except Exception:
         pass
     await _say(bot, uid, _hit_text(tag, mint, amt, info, sig, src, tax), _hit_kb(mint, pid))
@@ -476,6 +498,23 @@ def _open_count(cfg, uid: int) -> int:
         c.close()
 
 
+def _gates(cfg, uid: int, mint: str):
+    c = db.connect(cfg.db_path)
+    try:
+        cl = c.execute("SELECT id FROM clients WHERE telegram_id = ?", (uid,)).fetchone()
+        if not cl:
+            return False, 0
+        ho = c.execute("SELECT 1 FROM positions WHERE status = 'open' AND mint = ?"
+                       " AND wallet_id IN (SELECT id FROM wallets WHERE client_id = ?)"
+                       " LIMIT 1", (mint, cl["id"])).fetchone()
+        oc = c.execute("SELECT COUNT(*) FROM positions WHERE status = 'open'"
+                       " AND wallet_id IN (SELECT id FROM wallets WHERE client_id = ?)",
+                       (cl["id"],)).fetchone()[0]
+        return bool(ho), int(oc or 0)
+    finally:
+        c.close()
+
+
 def _same_addr(a, b) -> bool:
     try:
         return ton.raw(a) == ton.raw(b)
@@ -640,7 +679,7 @@ async def snipe_loop(bot, cfg, slip: int):
                         if _dx != "hot" and "ston" not in _dx:
                             continue
                     try:
-                        info = await asyncio.to_thread(TI.fetch, mint)
+                        info = await asyncio.to_thread(_info, mint)
                         pair = info.get("pair") or {}
                         liq = float((pair.get("liquidity") or {}).get("usd") or 0) or p["liq"]
                         if pair:
@@ -656,10 +695,11 @@ async def snipe_loop(bot, cfg, slip: int):
                             _mt = int(u.get("max_tax", 0))
                             if _mt > 0 and _tax > _mt:
                                 continue
-                            if await asyncio.to_thread(_has_open, cfg, uid, mint):
+                            _ho, _oc = await asyncio.to_thread(_gates, cfg, uid, mint)
+                            if _ho:
                                 continue
                             _cap = int(u.get("max_open") or 0)
-                            if _cap and await asyncio.to_thread(_open_count, cfg, uid) >= _cap:
+                            if _cap and _oc >= _cap:
                                 continue
                             _m = u.get("mode") or "fix"
                             _v = (int(u.get("amount") or 10_000_000) if _m == "fix"
@@ -678,7 +718,7 @@ async def snipe_loop(bot, cfg, slip: int):
                         print("snipe item:", e)
         except Exception as e:
             print("snipe loop:", e)
-        await asyncio.sleep(6 + random.random())
+        await asyncio.sleep(4 + random.random())
 
 
 _seen_ev: dict[int, set[str]] = {}
@@ -909,4 +949,4 @@ async def copy_loop(bot, cfg, slip: int):
                         await _buy_ton(bot, cfg, uid, mint, amt, "копия", src=target)
         except Exception as e:
             print("copy loop:", e)
-        await asyncio.sleep(5 + random.random())
+        await asyncio.sleep(4 + random.random())

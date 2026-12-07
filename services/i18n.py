@@ -981,6 +981,8 @@ def localize(*args):
             lang = None
     if not isinstance(text, str):
         text = "" if text is None else str(text)
+    if lang == "ru" and not re.search("[A-Za-z]", text):
+        return text
     if lang and lang != "ru":
         _d = _EXTRA.get(text.strip().lower())
         if _d and _d.get(lang):

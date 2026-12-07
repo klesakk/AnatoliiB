@@ -6,6 +6,7 @@ from solders.hash import Hash
 from solders.system_program import transfer, TransferParams
 import jupiter, solana_client, wallet, vault
 import services.limits as L
+import services.positions as P
 
 FEE_RESERVE = 5_000_000
 WITHDRAW_RESERVE = 10_000
@@ -122,10 +123,12 @@ def buy(conn, cfg, wallet_id: int, mint: str, lamports: int, slippage_bps: int =
     dec = solana_client.token_decimals(rpc, mint)
     out_raw = int(q["outAmount"])
     ep = (lamports / solana_client.LAMPORTS) / (out_raw / 10 ** dec) if out_raw else None
-    conn.execute(
-        "INSERT INTO positions (wallet_id, mint, amount_raw, amount_start, spent_lamports, spent_start,"
-        " entry_price, token_decimals, status) VALUES (?,?,?,?,?,?,?,?,'open')",
-        (wallet_id, mint, str(out_raw), str(out_raw), lamports, lamports, ep, dec))
+    _mp = P.merge_open(conn, wallet_id, mint, out_raw, lamports, dec)
+    if _mp is None:
+        conn.execute(
+            "INSERT INTO positions (wallet_id, mint, amount_raw, amount_start, spent_lamports, spent_start,"
+            " entry_price, token_decimals, status) VALUES (?,?,?,?,?,?,?,?,'open')",
+            (wallet_id, mint, str(out_raw), str(out_raw), lamports, lamports, ep, dec))
     conn.execute("INSERT INTO audit_log (client_id, action, detail) VALUES (?,?,?)",
                  (row["client_id"], "trade.buy", f"{mint} {lamports} {sig}"))
     conn.commit()
@@ -134,10 +137,11 @@ def buy(conn, cfg, wallet_id: int, mint: str, lamports: int, slippage_bps: int =
 def paper_buy(conn, cfg, wallet_id: int, mint: str, lamports: int, slippage_bps: int = 300):
     row, _ = keypair_for(conn, cfg, wallet_id)
     q = jupiter.quote(jupiter.WSOL, mint, lamports, slippage_bps)
-    conn.execute(
-        "INSERT INTO positions (wallet_id, mint, amount_raw, amount_start, spent_lamports, spent_start,"
-        " status) VALUES (?,?,?,?,?,?,'open')",
-        (wallet_id, mint, str(int(q["outAmount"])), str(int(q["outAmount"])), lamports, lamports))
+    if P.merge_open(conn, wallet_id, mint, int(q["outAmount"]), lamports) is None:
+        conn.execute(
+            "INSERT INTO positions (wallet_id, mint, amount_raw, amount_start, spent_lamports, spent_start,"
+            " status) VALUES (?,?,?,?,?,?,'open')",
+            (wallet_id, mint, str(int(q["outAmount"])), str(int(q["outAmount"])), lamports, lamports))
     conn.execute("INSERT INTO audit_log (client_id, action, detail) VALUES (?,?,?)",
                  (row["client_id"], "trade.buy.paper", f"{mint} {lamports}"))
     conn.commit()

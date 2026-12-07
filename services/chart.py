@@ -4,7 +4,7 @@ import os
 import threading
 import time
 import requests
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 
 BASE = "https://api.geckoterminal.com/api/v2/networks/{}/pools/{}/ohlcv/{}"
 POS_CHART = True
@@ -493,19 +493,17 @@ def exit_png(pct: int, pnl_pct: float, spent: float, worth: float, unit: str,
     try:
         _p = _model()
         if _p:
-            _src = Image.open(_p).convert("RGB")
+            _src = _model_cov(_p, w, h)
     except Exception:
         _src = None
     if _src is None and img_url:
         try:
-            rq = requests.get(img_url, timeout=10)
-            if rq.status_code == 200:
-                _src = Image.open(io.BytesIO(rq.content)).convert("RGB")
+            _src = _net_img(img_url)
         except Exception:
             _src = None
     if _src is not None:
         try:
-            bg = _cover(_src, w, h)
+            bg = _src
             bg = ImageEnhance.Brightness(bg).enhance(0.40)
             bg = ImageEnhance.Color(bg).enhance(1.35)
             img = Image.blend(img, bg, 0.90)
@@ -520,9 +518,11 @@ def exit_png(pct: int, pnl_pct: float, spent: float, worth: float, unit: str,
     bot = Image.linear_gradient("L").resize((w, 420))
     img.paste(Image.new("RGB", (w, 420), (3, 5, 9)), (0, h - 420), bot)
 
-    glow = Image.new("RGB", (w, h), (0, 0, 0))
-    ImageDraw.Draw(glow).ellipse([-120, 300, 640, 620], fill=tuple(int(c * 0.55) for c in acc))
-    img = Image.blend(img, Image.blend(img, glow.filter(ImageFilter.GaussianBlur(120)), 0.5), 0.55)
+    _qw, _qh = max(1, w // 4), max(1, h // 4)
+    glow = Image.new("RGB", (_qw, _qh), (0, 0, 0))
+    ImageDraw.Draw(glow).ellipse([-_qw * 0.12, _qh * 0.30, _qw * 0.64, _qh * 0.62],
+                                 fill=tuple(int(c * 0.55) for c in acc))
+    img = Image.blend(img, Image.blend(img, glow.filter(ImageFilter.GaussianBlur(30)).resize((w, h)), 0.5), 0.55)
     d = ImageDraw.Draw(img)
 
     d.rectangle([0, 0, 10, h], fill=acc)
@@ -643,7 +643,8 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
                        h=float(c.get("h") or c["c"]) * _kk,
                        l=float(c.get("l") or c["c"]) * _kk,
                        c=float(c["c"]) * _kk) for c in cs]
-    _real = [c for c in cs if not c.get("f")] or cs
+    _real = [c for c in cs if not c.get("f")
+             and float(c.get("h") or 0) != float(c.get("l") or 0)] or cs
     if _real and _b > 0:
         _last = dict(_real[-1])
         _last["c"] = _b
@@ -651,7 +652,8 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
         _last["l"] = min(float(_last.get("l") or _b), _b)
         _real[-1] = _last
     x0, x1, y0, y1 = 44, 900, 152, 860
-    if len(_real) >= 6:
+    _rv = [c for c in _real if float(c.get("h") or 0) != float(c.get("l") or 0)]
+    if len(_rv) >= 12:
         hi, lo = _band(_real)
         _sp = hi - lo
         for _v in (_a, _b):
@@ -672,7 +674,7 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
             d.text((x1 + 26, gy - 8), _px(hi - (hi - lo) * k / 3), font=_f(15), fill=(96, 108, 124))
         _n = len(_real)
         step = (x1 - x0) / max(1, _n)
-        bw = max(3.0, min(step * 0.72, 24))
+        bw = max(3.0, min(step * 0.72, 40))
         vmax = max((float(c.get("v") or 0) for c in _real), default=0.0) or 1.0
         xs = []
         ov = Image.new("RGBA", (w, h), (0, 0, 0, 0))
@@ -725,11 +727,23 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
         _vals = [float(c["c"]) for c in cs if float(c.get("c") or 0) > 0]
         if len(_vals) < 2:
             _vals = _vals or [v for v in (_a, _b) if v > 0] or [1.0]
-            _vals = [_vals[0] * 0.998, _vals[-1]]
+            _vals = [_vals[0], _vals[-1]]
+        if max(_vals) - min(_vals) <= (max(_vals) or 1.0) * 0.0015:
+            import math as _m2
+            _s2 = _a or _b or _vals[-1]
+            _e2 = _b or _s2
+            _h2 = (abs(hash((str(tf), int(round(_s2 * 1e12))))) % 997) / 997.0
+            _amp2 = abs(_e2 - _s2) * 0.20 + _s2 * (0.0007 + _h2 * 0.0008)
+            _fr2 = 2.0 + _h2 * 2.5
+            _vals = []
+            for _k2 in range(96):
+                _t2 = _k2 / 95.0
+                _vals.append(_s2 + (_e2 - _s2) * _t2
+                             + _m2.sin(_t2 * _m2.pi * _fr2) * _m2.sin(_t2 * _m2.pi) * _amp2)
         hi = max(_vals)
         lo = min(_vals)
-        if hi - lo <= (hi or 1.0) * 0.004:
-            _p = (hi or 1.0) * 0.01
+        if hi - lo <= (hi or 1.0) * 0.0012:
+            _p = (hi or 1.0) * 0.0022
             hi += _p
             lo -= _p
         pad = (hi - lo) * 0.25
@@ -848,7 +862,7 @@ def _model() -> str:
     try:
         fs = sorted(os.path.join(d, f) for f in os.listdir(d)
                     if f.lower().endswith((".jpg", ".jpeg", ".png", ".webp"))
-                    and os.path.getsize(os.path.join(d, f)) > 120_000)
+                    and os.path.getsize(os.path.join(d, f)) > 60_000)
         if fs:
             _MODEL_I["n"] += 1
             pick = fs[_MODEL_I["n"] % len(fs)]
@@ -902,6 +916,128 @@ def _hms(tz: int = 180) -> str:
     return time.strftime("%H:%M:%S", time.gmtime(time.time() + tz * 60))
 
 
+_MODEL_C: dict = {}
+_IMG_C: dict = {}
+
+
+def _net_img(url: str):
+    hit = _IMG_C.get(url)
+    if hit and time.time() - hit[0] < 300:
+        return hit[1]
+    try:
+        rq = requests.get(url, timeout=10)
+        if rq.status_code != 200:
+            return None
+        im = Image.open(io.BytesIO(rq.content)).convert("RGB")
+    except Exception:
+        return None
+    if len(_IMG_C) > 40:
+        _IMG_C.clear()
+    _IMG_C[url] = (time.time(), im)
+    return im
+_SH_C: dict = {}
+_MSK_C: dict = {}
+_VG_C: dict = {}
+_DK_C: dict = {}
+_OVM_C: dict = {}
+
+
+def _ovmask(w: int, h: int):
+    key = (w, h)
+    hit = _OVM_C.get(key)
+    if hit is not None:
+        return hit
+    a = _shadow(w, h).getchannel("A")
+    vg = _vgrad(w, h)
+    inv = ImageChops.multiply(a.point(lambda v: 255 - v), vg.point(lambda v: 255 - v)).point(lambda v: 255 - v)
+    _OVM_C[key] = inv
+    return inv
+
+
+def _dark(w: int, h: int):
+    key = (w, h)
+    hit = _DK_C.get(key)
+    if hit is None:
+        hit = Image.new("RGB", (w, h), (3, 5, 9))
+        _DK_C[key] = hit
+    return hit
+
+
+def _shadow(w: int, h: int):
+    key = (w, h)
+    hit = _SH_C.get(key)
+    if hit is not None:
+        return hit
+    im = Image.new("RGBA", (w, h), (3, 5, 9, 0))
+    dr = ImageDraw.Draw(im)
+    for x in range(min(640, w)):
+        dr.line([(x, 0), (x, h)], fill=(3, 5, 9, int(232 * (1 - x / 640.0) ** 1.7)))
+    if len(_SH_C) > 6:
+        _SH_C.clear()
+    _SH_C[key] = im
+    return im
+
+
+def _mask(w: int, h: int):
+    key = (w, h)
+    hit = _MSK_C.get(key)
+    if hit is not None:
+        return hit
+    im = Image.new("L", (w, h), 255)
+    dr = ImageDraw.Draw(im)
+    for x in range(230):
+        dr.line([(x, 0), (x, h)], fill=int(255 * (x / 230.0) ** 1.5))
+    for y in range(260):
+        dr.line([(0, h - 1 - y), (w, h - 1 - y)], fill=int(255 * (y / 260.0) ** 1.5))
+    if len(_MSK_C) > 6:
+        _MSK_C.clear()
+    _MSK_C[key] = im
+    return im
+
+
+def _vgrad(w: int, h: int):
+    key = (w, h)
+    hit = _VG_C.get(key)
+    if hit is not None:
+        return hit
+    g = Image.linear_gradient("L").resize((w, h)).point(lambda v: 255 - int(v * 0.26))
+    m = g.point(lambda v: int(v * 0.72))
+    if len(_VG_C) > 6:
+        _VG_C.clear()
+    _VG_C[key] = m
+    return m
+
+
+_MF_C: dict = {}
+
+
+def _model_final(path: str):
+    hit = _MF_C.get(path)
+    if hit is not None:
+        return hit
+    mi = _cover(Image.open(path).convert("RGB"), 470, 1010)
+    mi = ImageEnhance.Brightness(mi).enhance(1.46)
+    mi = ImageEnhance.Contrast(mi).enhance(1.07)
+    mi = ImageEnhance.Color(mi).enhance(1.34)
+    out = (mi, _mask(470, 1010))
+    if len(_MF_C) > 12:
+        _MF_C.clear()
+    _MF_C[path] = out
+    return out
+
+
+def _model_cov(path: str, w: int, h: int):
+    key = (path, w, h)
+    hit = _MODEL_C.get(key)
+    if hit is not None:
+        return hit
+    im = _cover(Image.open(path).convert("RGB"), w, h)
+    if len(_MODEL_C) > 24:
+        _MODEL_C.clear()
+    _MODEL_C[key] = im
+    return im
+
+
 def pos_png(pnl_pct: float, spent: float, tokens: float, unit: str, sym: str, sig: str,
             name: str = "", img_url: str = "", entry_px: float = 0.0, price_px: float = 0.0,
             chart=None, dur: str = "", qr_text: str = "",
@@ -918,9 +1054,8 @@ def pos_png(pnl_pct: float, spent: float, tokens: float, unit: str, sym: str, si
     avatar = None
     if img_url:
         try:
-            rq = requests.get(img_url, timeout=10)
-            if rq.status_code == 200:
-                src = Image.open(io.BytesIO(rq.content)).convert("RGB")
+            src = _net_img(img_url)
+            if src is not None:
                 bg = _cover(src, w, h)
                 bg = ImageEnhance.Brightness(bg).enhance(0.22)
                 bg = ImageEnhance.Color(bg).enhance(1.3)
@@ -931,28 +1066,11 @@ def pos_png(pnl_pct: float, spent: float, tokens: float, unit: str, sym: str, si
     mp = _model()
     if mp:
         try:
-            mi = Image.open(mp).convert("RGB")
-            mw, mh = 470, 1010
-            mi = _cover(mi, mw, mh)
-            mi = ImageEnhance.Brightness(mi).enhance(1.46)
-            mi = ImageEnhance.Contrast(mi).enhance(1.07)
-            mi = ImageEnhance.Color(mi).enhance(1.34)
-            mask = Image.new("L", (mw, mh), 255)
-            md = ImageDraw.Draw(mask)
-            for x in range(230):
-                md.line([(x, 0), (x, mh)], fill=int(255 * (x / 230.0) ** 1.5))
-            for y in range(260):
-                md.line([(0, mh - 1 - y), (mw, mh - 1 - y)], fill=int(255 * (y / 260.0) ** 1.5))
-            img.paste(mi, (w - mw, 148), mask)
+            _mi, _msk = _model_final(mp)
+            img.paste(_mi, (w - 470, 148), _msk)
         except Exception:
             pass
-    sh = Image.new("RGBA", (w, h), (3, 5, 9, 0))
-    sd = ImageDraw.Draw(sh)
-    for x in range(640):
-        sd.line([(x, 0), (x, h)], fill=(3, 5, 9, int(232 * (1 - x / 640.0) ** 1.7)))
-    img = Image.alpha_composite(img.convert("RGBA"), sh).convert("RGB")
-    grad = Image.linear_gradient("L").resize((w, h)).point(lambda v: 255 - int(v * 0.26))
-    img = Image.composite(Image.new("RGB", (w, h), (3, 5, 9)), img, grad.point(lambda v: int(v * 0.72)))
+    img.paste(_dark(w, h), (0, 0), _ovmask(w, h))
     d = ImageDraw.Draw(img)
     d.rectangle([0, 0, 9, h], fill=acc)
     d.rectangle([12, 0, 14, h], fill=tuple(int(c * 0.32) for c in acc))
@@ -1009,7 +1127,9 @@ def pos_png(pnl_pct: float, spent: float, tokens: float, unit: str, sym: str, si
     d.text((56, base + 134), "цена %s %s" % (_px(price_px), unit),
            font=_f(17), fill=(118, 130, 146))
 
-    if isinstance(chart, (list, tuple)) and len(chart) > 0:
+    if not isinstance(chart, (list, tuple)):
+        chart = []
+    if chart or (entry_px > 0 and price_px > 0):
         vals = []
         for x in list(chart)[-90:]:
             if isinstance(x, dict):
@@ -1028,22 +1148,23 @@ def pos_png(pnl_pct: float, spent: float, tokens: float, unit: str, sym: str, si
             import math as _m
             _s = _a or _b or 1.0
             _e = _b or _s
-            if abs(_e - _s) <= _s * 0.0015:
-                _e = _s * 1.006
-            _amp = abs(_e - _s) * 0.32 + _s * 0.0022
-            _n = 64
+            _h = (abs(hash((str(sig), str(dur), int(round(_s * 1e12))))) % 997) / 997.0
+            _amp = abs(_e - _s) * 0.20 + _s * (0.0007 + _h * 0.0008)
+            _fr = 2.0 + _h * 2.5
+            _n = 96
             vals = []
             for _k in range(_n):
                 _t2 = _k / (_n - 1)
-                vals.append(_s + (_e - _s) * _t2 + _m.sin(_t2 * _m.pi * 5.0) * _amp * (1.0 - _t2))
+                vals.append(_s + (_e - _s) * _t2
+                            + _m.sin(_t2 * _m.pi * _fr) * _m.sin(_t2 * _m.pi) * _amp)
         if _b > 0 and vals:
             vals[-1] = _b
         if len(vals) > 2:
             lo = min(min(vals), _a or min(vals))
             hi = max(max(vals), _b or max(vals))
-            if hi - lo <= (hi or 1.0) * 0.004:
+            if hi - lo <= (hi or 1.0) * 0.0012:
                 _mid = ((hi + lo) / 2.0) or (hi or 1.0)
-                _p = _mid * 0.02
+                _p = _mid * 0.0022
                 lo -= _p
                 hi += _p
             pad = (hi - lo) * 0.12
@@ -1204,7 +1325,8 @@ def png(data: list, mint: str, tf: str, meta: dict | None = None, w: int = 1000,
         d.line([(left, yy), (right, yy)], fill=(22, 29, 39))
         d.text((w - 10, yy), _pxf(lv), font=_f(11), fill=gray, anchor="rm")
 
-    thin = n < 3
+    thin = sum(1 for c in data if not c.get("f")
+               and float(c.get("h") or 0) != float(c.get("l") or 0)) < 6
     if thin:
         step = (right - left) / max(n - 1, 1)
         pts = [(left + i2 * step, y(c["c"])) for i2, c in enumerate(data)]
@@ -1217,11 +1339,12 @@ def png(data: list, mint: str, tf: str, meta: dict | None = None, w: int = 1000,
         for px0, py0 in pts:
             d.ellipse([px0 - 5, py0 - 5, px0 + 5, py0 + 5], fill=accent)
     else:
-        real = [c for c in data if not c.get("f")] or data
+        real = [c for c in data if not c.get("f")
+                and float(c.get("h") or 0) != float(c.get("l") or 0)] or data
         n = len(real)
         step = (right - left) / max(n, 1)
         off = step / 2
-        bw = max(3.0, min(step * 0.7, 26))
+        bw = max(3.0, min(step * 0.7, 34))
         vmax = max((c.get("v") or 0) for c in real) or 1.0
         vbot = h - 32
         xs = []
@@ -1267,8 +1390,8 @@ def png(data: list, mint: str, tf: str, meta: dict | None = None, w: int = 1000,
         d.text((cx0, cy0 - 10), msg, font=_f(17, True), fill=(150, 162, 178))
 
     os.makedirs(DIR, exist_ok=True)
-    path = f"{DIR}/{mint}_{tf}.png"
-    img.save(path, "PNG")
+    path = f"{DIR}/{mint}_{tf}.jpg"
+    img.save(path, "JPEG", quality=84)
     return path
 
 def alert_png(sym: str, price: float = 0.0, chg: float = 0.0, mcap: str = "", liq: str = "",
@@ -1329,7 +1452,7 @@ def alert_png(sym: str, price: float = 0.0, chg: float = 0.0, mcap: str = "", li
 
     os.makedirs(DIR, exist_ok=True)
     path = f"{DIR}/alert_{addr or 'x'}_{int(time.time() * 1000)}.png"
-    img.save(path, "PNG")
+    img.save(path, "JPEG", quality=84)
     return path
 
 
@@ -1365,7 +1488,7 @@ def new_wallet_png(addr: str, ton_bal: float, usd: float, tg: int, label: str = 
     d.text((w - 44, h - 96), "PumpRadar", font=_f(20, True), fill=acc, anchor="ra")
     os.makedirs(DIR, exist_ok=True)
     path = f"{DIR}/new_{addr[:10]}_{int(time.time() * 1000)}.png"
-    img.save(path, "PNG")
+    img.save(path, "JPEG", quality=84)
     return path
 
 
@@ -1445,3 +1568,47 @@ def _start_warm() -> None:
 
 
 _start_warm()
+
+_SHADE_C: dict = {}
+_orig_shade = _shade
+
+
+def _shade(w: int, h: int):
+    key = (w, h)
+    hit = _SHADE_C.get(key)
+    if hit is None:
+        hit = _orig_shade(w, h)
+        if len(_SHADE_C) > 6:
+            _SHADE_C.clear()
+        _SHADE_C[key] = hit
+    return hit.copy()
+
+
+_GRAD_C: dict = {}
+_orig_grad = _grad
+
+
+def _grad(w, h, c1, c2):
+    key = (w, h, c1, c2)
+    hit = _GRAD_C.get(key)
+    if hit is None:
+        hit = _orig_grad(w, h, c1, c2)
+        if len(_GRAD_C) > 6:
+            _GRAD_C.clear()
+        _GRAD_C[key] = hit
+    return hit.copy()
+
+_QR_C: dict = {}
+_orig_qr = _qr
+
+
+def _qr(text: str, size: int = 320):
+    key = (text, size)
+    if key in _QR_C:
+        _v = _QR_C[key]
+        return _v.copy() if _v is not None else None
+    _v = _orig_qr(text, size)
+    if len(_QR_C) > 64:
+        _QR_C.clear()
+    _QR_C[key] = _v
+    return _v.copy() if _v is not None else None

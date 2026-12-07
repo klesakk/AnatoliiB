@@ -60,7 +60,7 @@ EMOJI_PATH = os.path.join("data", "emoji.json")
 SNIPE_PATH = os.path.join("data", "snipe.json")
 DEP_PATH = os.path.join("data", "snipe_dep.json")
 COPY_PATH = os.path.join("data", "copy.json")
-BANNER = os.path.join("data", "banner.png")
+BANNER = os.path.join("data", "banner.jpg")
 ADMIN_IMG = "/opt/pumprdr/data/admin.jpg"
 BANNER_MID: dict[int, int] = {}
 MTYPE: dict[int, str] = {}
@@ -257,7 +257,7 @@ def Btn(text, data=None, icon=None, style=None, url=None, sw=None, lang=None,
 
 async def render(bot: Bot, chat_id: int, uid: int, text: str, kb=None,
                  preview=None, photo: bool = False, img: str | None = None):
-    text = i18n.localize(CUR["v"], text)
+    # локализация уже выполнена обёрткой render
     if chain_of(uid) == "ton":
         text = text.replace(" SOL", " TON")
     if is_admin(uid) and isinstance(kb, InlineKeyboardMarkup):
@@ -370,6 +370,11 @@ def last_open_pid(uid: int) -> int:
 
 def migrate():
     c = _conn()
+    c.execute("PRAGMA journal_mode=WAL")
+    c.execute("PRAGMA synchronous=NORMAL")
+    c.execute("CREATE INDEX IF NOT EXISTS ix_pos_wallet_status ON positions(wallet_id, status)")
+    c.execute("CREATE INDEX IF NOT EXISTS ix_pos_mint_status ON positions(mint, status)")
+    c.execute("CREATE INDEX IF NOT EXISTS ix_clients_tg ON clients(telegram_id)")
     cols = [r[1] for r in c.execute("PRAGMA table_info(clients)").fetchall()]
     if "referred_by" not in cols:
         c.execute("ALTER TABLE clients ADD COLUMN referred_by INTEGER")
@@ -916,12 +921,16 @@ async def screen_main(bot: Bot, uid: int, chat_id: int, note: str = ""):
         rpc = None if chain == "ton" else solana_client.connect(cfg.rpc_url)
 
         def one(w):
+            hit = BALCACHE.get(w["address"])
+            if hit and time.time() - hit[0] < 20:
+                return hit[1]
             try:
-                if chain == "ton":
-                    return ton.balance(w["address"])
-                return (solana_client.sol_balance(rpc, w["address"]) or 0) / LAMPORTS
+                v = (ton.balance(w["address"]) if chain == "ton"
+                     else (solana_client.sol_balance(rpc, w["address"]) or 0) / LAMPORTS)
             except Exception:
-                return 0.0
+                v = 0.0
+            BALCACHE[w["address"]] = (time.time(), v)
+            return v
 
         with ThreadPoolExecutor(6) as ex:
             return sum(ex.map(one, rows))
@@ -1399,17 +1408,17 @@ async def screen_positions(bot: Bot, uid: int, chat_id: int, page: int = 0):
     _need = False
     for p in part:
         hit = _PNLC.get(p["id"])
-        if hit and time.time() - hit[0] < 45:
+        if hit and time.time() - hit[0] < 180:
             _vals.append(((p["spent_lamports"] or 0) / LAMPORTS, hit[1], hit[2]))
         else:
             _vals.append(((p["spent_lamports"] or 0) / LAMPORTS, "", 0.0))
             _need = True
-
     if _need:
         try:
             _vals = await asyncio.to_thread(_calc, part)
         except Exception:
             pass
+
     _o, _k = _paint(_vals)
     await render(bot, chat_id, uid, "\n".join(_o) + _tail,
                  InlineKeyboardMarkup(inline_keyboard=_k))
@@ -2987,7 +2996,7 @@ async def show_token_amount(bot: Bot, uid: int, chat_id: int, mint: str, state: 
         STATE_DATA.setdefault(uid, {})["wid"] = wid
     await render(bot, chat_id, uid, f"{em('bolt', '⚡️')} собираю данные по токену…", kb_cancel())
     try:
-        info = await asyncio.to_thread(TI.fetch, mint)
+        info = await asyncio.to_thread(_info_cached, mint)
     except Exception:
         info = {}
     if chain_of(uid) != "ton":
@@ -3588,12 +3597,12 @@ _WARM: dict = {}
 
 
 async def _warm_tfs(pool: str):
-    for _tf in ("1", "5", "15", "60", "240", "D"):
+    for _tf in ("5", "15", "60"):
         try:
             await asyncio.to_thread(CH.candles, pool, _tf, 80, "ton")
         except Exception:
             pass
-        await asyncio.sleep(0.2)
+        await asyncio.sleep(0.1)
 
 
 async def _cand(pool: str, tf: str, net: str, budget: float = 4.0) -> list:
@@ -3611,12 +3620,29 @@ async def _cand_resolve(mint: str, net: str) -> str:
         return ""
 
 
+_INFO_C: dict = {}
+_CARD_C: dict = {}
+
+
+def _info_cached(mint: str):
+    hit = _INFO_C.get(mint)
+    if hit and time.time() - hit[0] < 10:
+        return hit[1]
+    v = TI.fetch(mint)
+    if len(_INFO_C) > 300:
+        _INFO_C.clear()
+    if len(_CARD_C) > 200:
+        _CARD_C.clear()
+    _INFO_C[mint] = (time.time(), v)
+    return v
+
+
 async def show_card(bot: Bot, uid: int, chat_id: int, mint: str):
     if not mint:
         await screen_stale(bot, uid, chat_id)
         return
     try:
-        info = await asyncio.to_thread(TI.fetch, mint)
+        info = await asyncio.to_thread(_info_cached, mint)
     except Exception:
         info = {}
     _cid0 = ((info.get("pair") or {}).get("chainId")) or ""
@@ -3687,47 +3713,62 @@ async def show_card(bot: Bot, uid: int, chat_id: int, mint: str):
                             "pr:%d" % _opid, "back", "primary")])
     if _soon:
         rows.insert(0, [Btn("⏳ " + chain_label(_pair0.get("chainId")) + " · скоро", "soon:x", "rocket", "primary")])
+    _kb0 = InlineKeyboardMarkup(inline_keyboard=rows)
+    _hc0 = _CARD_C.get((mint, tf))
+    if _hc0 and time.time() - _hc0[0] < 15:
+        await render(bot, chat_id, uid, "\n".join(lines), _kb0, preview=preview, img=_hc0[1])
+        return
+    await render(bot, chat_id, uid, "\n".join(lines), _kb0, preview=preview)
+
     chart = ""
     net = _net0
-    try:
-        pl, cd = await asyncio.wait_for(_pre, 12.0 if _net0 == "ton" else 6.0)
-    except Exception:
-        pl, cd = None, []
-    try:
-        pair = info.get("pair") or {}
-        pool = pair.get("pairAddress")
-        if pool:
-            pc = pair.get("priceChange") or {}
-            chg = float(pc.get("h24") or 0)
-            tx = (pair.get("txns") or {}).get("h24") or {}
-            meta = {
-                "sym": (pair.get("baseToken") or {}).get("symbol") or "?",
-                "chg": f"{chg:+.2f}%", "chg_up": chg >= 0,
-                "fdv": TI.compact(pair.get("fdv") or 0),
-                "liq": TI.compact((pair.get("liquidity") or {}).get("usd") or 0),
-                "vol": TI.compact((pair.get("volume") or {}).get("h24") or 0),
-                "txns": str(int(tx.get("buys") or 0) + int(tx.get("sells") or 0)),
-                "h1": f"{float(pc.get('h1') or 0):+.2f}%",
-                "h6": f"{float(pc.get('h6') or 0):+.2f}%",
-            }
-            data = cd if (pl and pl == pool and cd) else await _cand(pool, tf, net, 12.0 if net == "ton" else 6.0)
-            if len(data) < 3:
-                for alt in ("15", "60"):
-                    if alt == tf:
-                        continue
-                    data = await _cand(pool, alt, net, 3.0)
-                    if len(data) >= 3:
-                        break
-            if len(data) < 3:
-                alt_pool = await _cand_resolve(mint, net)
-                if alt_pool:
-                    data = await asyncio.to_thread(CH.candles, alt_pool, tf, 80, net)
-            chart = await asyncio.to_thread(CH.png, data, mint, tf, meta)
-    except Exception:
-        import traceback as _tb
-        with open("/tmp/chart_err.log", "a", encoding="utf-8") as _fh:
-            _fh.write(_tb.format_exc() + "\n---\n")
-        chart = ""
+    pl, cd = None, []
+    _hc = _CARD_C.get((mint, tf))
+    if _hc and time.time() - _hc[0] < 15:
+        chart = _hc[1]
+    else:
+        try:
+            pl, cd = await asyncio.wait_for(_pre, 12.0 if _net0 == "ton" else 6.0)
+        except Exception:
+            pl, cd = None, []
+        try:
+            pair = info.get("pair") or {}
+            pool = pair.get("pairAddress")
+            if pool:
+                pc = pair.get("priceChange") or {}
+                chg = float(pc.get("h24") or 0)
+                tx = (pair.get("txns") or {}).get("h24") or {}
+                meta = {
+                    "sym": (pair.get("baseToken") or {}).get("symbol") or "?",
+                    "chg": f"{chg:+.2f}%", "chg_up": chg >= 0,
+                    "fdv": TI.compact(pair.get("fdv") or 0),
+                    "liq": TI.compact((pair.get("liquidity") or {}).get("usd") or 0),
+                    "vol": TI.compact((pair.get("volume") or {}).get("h24") or 0),
+                    "txns": str(int(tx.get("buys") or 0) + int(tx.get("sells") or 0)),
+                    "h1": f"{float(pc.get('h1') or 0):+.2f}%",
+                    "h6": f"{float(pc.get('h6') or 0):+.2f}%",
+                }
+                data = cd if (pl and pl == pool and cd) else await _cand(pool, tf, net, 12.0 if net == "ton" else 6.0)
+                if len(data) < 3:
+                    for alt in ("15", "60"):
+                        if alt == tf:
+                            continue
+                        data = await _cand(pool, alt, net, 3.0)
+                        if len(data) >= 3:
+                            break
+                if len(data) < 3:
+                    alt_pool = await _cand_resolve(mint, net)
+                    if alt_pool:
+                        data = await asyncio.to_thread(CH.candles, alt_pool, tf, 80, net)
+                chart = await asyncio.to_thread(CH.png, data, mint, tf, meta)
+        except Exception:
+            import traceback as _tb
+            with open("/tmp/chart_err.log", "a", encoding="utf-8") as _fh:
+                _fh.write(_tb.format_exc() + "\n---\n")
+            chart = ""
+
+        if chart:
+            _CARD_C[(mint, tf)] = (time.time(), chart)
     if pl:
         _wk = (mint, int(time.time() // 30))
         if _WARM.get(mint) != _wk:
@@ -4151,6 +4192,10 @@ async def cb_buy_go(cb: CallbackQuery, state: FSMContext):
                         f"{sol_str(int(dv) / LAMPORTS)} {unit_of(tchain)}")
             slip = slip_set(lim, tchain)
             if tchain == "ton":
+                _ex = c.execute(
+                    "SELECT id, amount_raw, spent_lamports FROM positions"
+                    " WHERE wallet_id = ? AND mint = ? AND status = 'open'"
+                    " ORDER BY id DESC LIMIT 1", (wid, mint)).fetchone()
                 _pc = c.execute(
                     "INSERT INTO positions (wallet_id, mint, amount_raw, spent_lamports, entry_price, status)"
                     " VALUES (?,?,?,?,?,'pending')",
@@ -4189,6 +4234,17 @@ async def cb_buy_go(cb: CallbackQuery, state: FSMContext):
                 except Exception:
                     _dec = 9
                 _ep = Pos.entry_price(int(lamports), _have, _dec)
+                if _ex is not None:
+                    _oid = int(_ex["id"])
+                    _oa = int(_ex["amount_raw"] or 0) + _have
+                    _os = int(_ex["spent_lamports"] or 0) + int(lamports)
+                    c.execute(
+                        "UPDATE positions SET amount_raw = ?, amount_start = ?, spent_lamports = ?,"
+                        " spent_start = ?, entry_price = ?, token_decimals = ? WHERE id = ?",
+                        (_oa, _oa, _os, _os, Pos.entry_price(_os, _oa, _dec), _dec, _oid))
+                    c.execute("DELETE FROM positions WHERE id = ?", (_pid,))
+                    c.commit()
+                    return "ton:" + (r.get("hash") or r["wallet"]), int(r["out_raw"]), _oid
                 c.execute(
                     "UPDATE positions SET amount_raw = ?, amount_start = ?, spent_start = ?,"
                     " entry_price = ?, token_decimals = ?, base_bal = ?, status = 'open'"
@@ -4288,7 +4344,21 @@ async def cb_sell_wallet(cb: CallbackQuery):
     await cb.answer()
     await sell_list(cb.bot, cb.from_user.id, cb.message.chat.id, int(cb.data[3:]))
 
-async def sell_list(bot: Bot, uid: int, chat_id: int, wid: int | None = None):
+@dp.callback_query(F.data.startswith("sellpg:"))
+async def cb_sellpg(cb: CallbackQuery):
+    try:
+        await cb.answer()
+    except Exception:
+        pass
+    try:
+        _, _p, _w = cb.data.split(":")
+        _pg = int(_p)
+        _wid = int(_w) or None
+    except Exception:
+        _pg, _wid = 0, None
+    await sell_list(cb.bot, cb.from_user.id, cb.message.chat.id, _wid, _pg)
+
+async def sell_list(bot: Bot, uid: int, chat_id: int, wid: int | None = None, page: int = 0):
     if not await has_wallet(uid):
         STATE_DATA.setdefault(uid, {})["pending"] = "sell"
         await screen_need_wallet(bot, uid, chat_id, "sell")
@@ -4311,29 +4381,57 @@ async def sell_list(bot: Bot, uid: int, chat_id: int, wid: int | None = None):
                          [Btn("Меню", "m:main", "home", "primary")]]))
         return
 
+    _per = 8
+    _pages = max(1, (len(rows) + _per - 1) // _per)
+    page = max(0, min(page, _pages - 1))
+    rows = rows[page * _per:(page + 1) * _per]
     rpc = solana_client.connect(cfg.rpc_url)
     lines = [f"{em('sell', '🔴')} <b>Продажа</b>", DIV, "<i>выбери позицию</i>", DIV]
     buttons = []
+
     def _pnls():
         from concurrent.futures import ThreadPoolExecutor
         def one(r):
             try:
-                v = Pos.current_value(rpc, r)
-                base = r["spent_lamports"] / LAMPORTS
-                return (v - base) / base * 100 if base else 0.0
+                cur = Pos.current_price_ton(r)
+                ent = float(r["entry_price"] or 0)
+                if not ent:
+                    ent = Pos.entry_price(r["spent_lamports"], r["amount_raw"],
+                                          r["token_decimals"] or 9) or 0
+                if cur > 0 and ent:
+                    return (cur - ent) / ent * 100
+                return None
             except Exception:
                 return None
         with ThreadPoolExecutor(6) as ex:
             return list(ex.map(one, rows))
 
-    for r, pnl in zip(rows, await asyncio.to_thread(_pnls)):
-        if pnl is None:
-            lines.append(f"#{r['id']} <code>{short(r['mint'], 6)}</code>")
-        else:
-            lines.append(f"#{r['id']} <code>{short(r['mint'], 6)}</code> · <b>{pnl:+.2f}%</b>")
-        buttons.append([Btn(f"#{r['id']} {short(r['mint'], 4)}", f"p:{r['id']}", "sell", "danger")])
-    buttons.append([Btn("Меню", "m:main", "home", "primary")])
-    await render(bot, chat_id, uid, "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=buttons))
+    def _draw(pnls):
+        _l = [f"{em('sell', '🔴')} <b>Продажа</b>", DIV, "<i>выбери позицию</i>", DIV]
+        _b = []
+        for r, pnl in zip(rows, pnls):
+            if pnl is None:
+                _l.append(f"#{r['id']} <code>{short(r['mint'], 6)}</code>")
+            else:
+                _l.append(f"#{r['id']} <code>{short(r['mint'], 6)}</code> · <b>{pnl:+.2f}%</b>")
+            _b.append([Btn(f"#{r['id']} {short(r['mint'], 4)}", f"p:{r['id']}", "sell", "danger")])
+        if _pages > 1:
+            _nav = []
+            if page > 0:
+                _nav.append(Btn("◀", "sellpg:%d:%d" % (page - 1, wid or 0), None, "primary"))
+            _nav.append(Btn("%d/%d" % (page + 1, _pages), "sellpg:%d:%d" % (page, wid or 0), None, "primary"))
+            if page < _pages - 1:
+                _nav.append(Btn("▶", "sellpg:%d:%d" % (page + 1, wid or 0), None, "primary"))
+            _b.append(_nav)
+        _b.append([Btn("Меню", "m:main", "home", "primary")])
+        return "\n".join(_l), InlineKeyboardMarkup(inline_keyboard=_b)
+
+    try:
+        _p0 = await asyncio.to_thread(_pnls)
+    except Exception:
+        _p0 = [None] * len(rows)
+    _t0, _k0 = _draw(_p0)
+    await render(bot, chat_id, uid, _t0, _k0)
 
 @dp.callback_query(F.data.startswith("p:"))
 async def cb_pick_pos(cb: CallbackQuery):
@@ -4670,11 +4768,25 @@ async def pos_metrics(uid: int, pid: int, tf: str = "15"):
     if worth <= 0:
         worth = spent
     pnl = ((gross - spent) / spent * 100) if (spent and gross > 0) else 0.0
+    _pv = 0.0
+    try:
+        _pv = float(await asyncio.to_thread(Pos.current_price_ton, pos))
+    except Exception:
+        _pv = 0.0
+    _e_ton0 = (spent / tok) if tok else 0.0
+    if _pv <= 0 and worth > 0 and tok:
+        _pv = worth / tok
+    if _e_ton0 > 0 and _pv > 0:
+        pnl = (_pv / _e_ton0 - 1.0) * 100.0
     data = []
     closes = []
     if time.time() - (_CLOSES.get("_at:" + mint) or 0) > 45:
         try:
-            pool = ex.get("pair") or await asyncio.to_thread(CH.resolve, mint, "ton")
+            try:
+                pool = ex.get("pair") or await asyncio.wait_for(
+                    asyncio.to_thread(CH.resolve, mint, "ton"), 3.0)
+            except Exception:
+                pool = ex.get("pair") or ""
             def _smp0():
                 _c0 = _conn()
                 try:
@@ -4687,11 +4799,24 @@ async def pos_metrics(uid: int, pid: int, tf: str = "15"):
             else:
                 try:
                     data = (await asyncio.wait_for(
-                        asyncio.to_thread(CH.candles, pool, tf, 90, "ton"), 6.0)) if pool else []
+                        asyncio.to_thread(CH.candles, pool, tf, 90, "ton"), 3.0)) if pool else []
                 except Exception:
                     data = []
                 if len(_s0) > len(data):
                     data = _s0
+                if len(data) < 4 and pool:
+                    for _alt in ("1", "5"):
+                        if str(_alt) == str(tf):
+                            continue
+                        try:
+                            _d2 = await asyncio.wait_for(
+                                asyncio.to_thread(CH.candles, pool, _alt, 90, "ton"), 2.5)
+                        except Exception:
+                            _d2 = []
+                        if len(_d2) > len(data):
+                            data = _d2
+                        if len(data) >= 4:
+                            break
             if not data and spent and tok:
                 _ep0 = spent / tok
                 _cp0 = _ep0 * (1 + (pnl or 0) / 100)
@@ -4730,7 +4855,7 @@ async def pos_metrics(uid: int, pid: int, tf: str = "15"):
            "entry_ton": (spent / tok) if tok else 0.0,
            "tax": _tax, "liq_ton": _liq_ton,
            "out25": worth * 0.25, "out50": worth * 0.5, "out100": worth,
-           "px_ton": _pt0 or ((px / usd) if (usd and px) else 0.0),
+           "px_ton": _pv or _pt0 or ((px / usd) if (usd and px) else 0.0),
            "closes": closes, "dur": dur, "tz": tz_of(uid), "holders": _hold(meta),
            "ex": ex, "bal": bal, "lo24": lo24, "hi24": hi24, "ohlc": ohlc}
     _METRICS[key] = (time.time(), out)
@@ -4842,10 +4967,9 @@ async def ton_pos_card(uid: int, pid: int, sig: str = "", fresh: bool = False):
         cap += "\n<i>авто выкл</i>"
     path = ""
     hit = _CHART.get(pid)
-    _stale = False
-    if hit:
+    _stale = time.time() - _CHART_AT.get(pid, 0) >= 12
+    if hit and not _stale:
         path = hit
-        _stale = time.time() - _CHART_AT.get(pid, 0) >= 12
     if not path:
         rng_pct = 0.0
         if m["hi24"] > m["lo24"]:
@@ -4948,7 +5072,7 @@ def _auto_start(bot, uid: int, chat_id: int, pid: int):
     async def _loop():
         try:
             for _ in range(20):
-                await asyncio.sleep(30)
+                await asyncio.sleep(45)
                 if STATE_DATA.get(uid, {}).get("pos_id") != pid:
                     return
                 if MID.get(uid) != mid0:
@@ -5025,12 +5149,12 @@ async def _warm(pid: int, tf: str = "15"):
         m = hit[1]
         ck = pid
         ck2 = "%d:%s" % (pid, tf)
-        if _CHART.get(ck) and time.time() - _CHART_AT.get(ck, 0) < 40:
+        if _CHART.get(ck) and time.time() - _CHART_AT.get(ck, 0) < 25:
             return
         pool = m["ex"].get("pair") or await asyncio.to_thread(CH.resolve, m["mint"], "ton")
         try:
             data = (await asyncio.wait_for(
-                asyncio.to_thread(CH.candles, pool, tf, 90, "ton"), 6.0)) if pool else []
+                asyncio.to_thread(CH.candles, pool, tf, 90, "ton"), 3.0)) if pool else []
         except Exception:
             data = []
         if len(data) < 20:
@@ -5831,6 +5955,21 @@ async def cmd_adminwallets(m: Message):
         await render(m.bot, m.chat.id, m.from_user.id, body, kb_back())
 
 # ---------------------------------------------------------------- монитор
+def _rec_px(row, pnl: float) -> None:
+    try:
+        ent = float(row.get("entry_price") or 0)
+        if ent <= 0:
+            return
+        c = _conn()
+        try:
+            Pos.record_price(c, row["mint"], ent * (1 + pnl / 100))
+            c.commit()
+        finally:
+            c.close()
+    except Exception:
+        pass
+
+
 async def monitor(bot: Bot):
     while True:
         try:
@@ -5845,13 +5984,21 @@ async def monitor(bot: Bot):
             rows = await asyncio.to_thread(work)
             if rows:
                 rpc = solana_client.connect(cfg.rpc_url)
-                for r in rows:
-                    try:
-                        pnl = await asyncio.to_thread(Pos.pnl_pct, rpc, r)
-                    except Exception:
-                        continue
+                _sem2 = asyncio.Semaphore(8)
+
+                async def _p(r):
+                    async with _sem2:
+                        try:
+                            return await asyncio.to_thread(Pos.pnl_pct, rpc, r)
+                        except Exception:
+                            return None
+
+                _pnls = await asyncio.gather(*[_p(r) for r in rows])
+                for r, pnl in zip(rows, _pnls):
                     if pnl is None:
                         continue
+                    if r.get("chain") == "ton":
+                        await asyncio.to_thread(_rec_px, r, pnl)
 
                     def limits():
                         c = _conn()
@@ -6055,12 +6202,14 @@ def _orders_tick():
                 if o["side"] == "buy":
                     if och == "ton":
                         _r = TT.buy(c, cfg, o["wallet_id"], o["mint"], int(o["lamports"] or 0), oslip)
-                        c.execute(
-                            "INSERT INTO positions (wallet_id, mint, amount_raw, amount_start,"
-                            " spent_lamports, spent_start, status) VALUES (?,?,?,?,?,?,'open')",
-                            (o["wallet_id"], o["mint"], int(_r.get("filled") or _r["out_raw"]),
-                             int(_r.get("filled") or _r["out_raw"]), int(o["lamports"] or 0),
-                             int(o["lamports"] or 0)))
+                        _og = int(_r.get("filled") or _r["out_raw"])
+                        if Pos.merge_open(c, o["wallet_id"], o["mint"], _og,
+                                          int(o["lamports"] or 0)) is None:
+                            c.execute(
+                                "INSERT INTO positions (wallet_id, mint, amount_raw, amount_start,"
+                                " spent_lamports, spent_start, status) VALUES (?,?,?,?,?,?,'open')",
+                                (o["wallet_id"], o["mint"], _og, _og, int(o["lamports"] or 0),
+                                 int(o["lamports"] or 0)))
                         c.commit()
                         sig = "ton:" + (_r.get("hash") or _r["wallet"])
                     else:
@@ -6376,22 +6525,35 @@ async def _ton_watch_loop(bot: Bot):
                 finally:
                     c.close()
             rows, snap = await asyncio.to_thread(work)
-            for addr, wid, owner in rows:
+
+            async def _snap(a):
                 try:
-                    cur = float(ton.balance(addr))
+                    _b2 = float(await asyncio.to_thread(ton.balance, a))
                 except Exception:
+                    _b2 = None
+                try:
+                    _j2 = await asyncio.to_thread(ton.jettons, a)
+                except Exception:
+                    _j2 = None
+                return _b2, _j2
+
+            _sn = await asyncio.gather(*[_snap(a) for a, _w0, _o0 in rows])
+            for (addr, wid, owner), (cur, _jj) in zip(rows, _sn):
+                if cur is None:
                     continue
-                try:
-                    js = {}
-                    for _j in ton.jettons(addr):
-                        _m = _j["mint"]
-                        try:
-                            _m = ton.addr_friendly(_m)
-                        except Exception:
-                            pass
-                        js[_m] = int(_j["amount"])
-                except Exception:
-                    js = None
+                js = None
+                if _jj is not None:
+                    try:
+                        js = {}
+                        for _j in _jj:
+                            _m = _j["mint"]
+                            try:
+                                _m = ton.addr_friendly(_m)
+                            except Exception:
+                                pass
+                            js[_m] = int(_j["amount"])
+                    except Exception:
+                        js = None
                 prev = snap.get(addr)
                 old = {}
                 if prev is not None and prev[1]:
@@ -6476,16 +6638,21 @@ async def _ton_watch_loop(bot: Bot):
                                          f"тг: <code>{owner}</code> · <code>{short(addr, 6)}</code>")
                             except Exception:
                                 pass
-                def stale(w=wid):
+                def _rows(w=wid):
                     c = _conn()
                     try:
-                        return [tuple(r) for r in c.execute(
+                        _st = [tuple(r) for r in c.execute(
                             "SELECT id, mint, spent_lamports FROM positions WHERE wallet_id = ?"
                             " AND status = 'open'"
                             " AND julianday('now') - julianday(opened_at) > 0.0035", (w,))]
+                        _dp = [tuple(r) for r in c.execute(
+                            "SELECT id, mint FROM positions WHERE wallet_id = ? AND status = 'open'"
+                            " ORDER BY id DESC", (w,))]
+                        return _st, _dp
                     finally:
                         c.close()
-                for opid, omint, ospent in await asyncio.to_thread(stale):
+                _st, _dp = await asyncio.to_thread(_rows)
+                for opid, omint, ospent in _st:
                     if js.get(omint):
                         continue
                     try:
@@ -6505,16 +6672,8 @@ async def _ton_watch_loop(bot: Bot):
                             c.close()
                     await asyncio.to_thread(shut)
 
-                def dupes(w=wid):
-                    c = _conn()
-                    try:
-                        return [tuple(r) for r in c.execute(
-                            "SELECT id, mint FROM positions WHERE wallet_id = ? AND status = 'open'"
-                            " ORDER BY id DESC", (w,))]
-                    finally:
-                        c.close()
                 keep = {}
-                for dpid, dmint in await asyncio.to_thread(dupes):
+                for dpid, dmint in _dp:
                     if dmint in keep:
                         def shutd(p=dpid):
                             c = _conn()
@@ -6563,10 +6722,22 @@ async def _ton_watch_loop(bot: Bot):
                 await asyncio.to_thread(save)
         except Exception:
             pass
-        await asyncio.sleep(25)
+        await asyncio.sleep(35)
+
+def _clean_charts(max_age: float = 86400) -> None:
+    try:
+        now = time.time()
+        for f in os.listdir("data/charts"):
+            p = os.path.join("data/charts", f)
+            if f.endswith((".png", ".jpg")) and now - os.path.getmtime(p) > max_age:
+                os.remove(p)
+    except Exception:
+        pass
+
 
 async def main():
     migrate()
+    asyncio.create_task(asyncio.to_thread(_clean_charts))
     bot = Bot(TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     logging.getLogger("aiogram.event").setLevel(logging.WARNING)
     await startup_check(bot)
@@ -6574,7 +6745,7 @@ async def main():
     asyncio.create_task(engines.snipe_loop(bot, cfg, SLIP))
     asyncio.create_task(engines.dep_loop(bot, cfg, SLIP))
     asyncio.create_task(engines.copy_loop(bot, cfg, SLIP))
-    asyncio.create_task(exits_loop.manage_loop(bot, cfg))
+    # asyncio.create_task(exits_loop.manage_loop(bot, cfg))  # дублирует monitor
     asyncio.create_task(alerts_loop(bot))
     asyncio.create_task(orders_loop(bot))
     await bot.delete_webhook(drop_pending_updates=True)
@@ -6625,7 +6796,8 @@ async def render(*a, **kw):
     try:
         _ba = _SIG.bind_partial(*a, **kw)
         for _n, _v in list(_ba.arguments.items()):
-            if isinstance(_v, str) and len(_v) > 1 and re.search(r"[А-Яа-яЁёA-Za-z]", _v):
+            if (CUR["v"] != "ru" and isinstance(_v, str) and len(_v) > 1
+                    and re.search(r"[А-Яа-яЁёA-Za-z]", _v)):
                 _ba.arguments[_n] = i18n.localize(_v)
         _r = _ORIG_RENDER(*_ba.args, **_ba.kwargs)
         return (await _r) if _insp.isawaitable(_r) else _r
