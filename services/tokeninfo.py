@@ -1,6 +1,7 @@
 import threading
 import requests, time
 from urllib.parse import quote
+from services import ton
 
 DS = "https://api.dexscreener.com/latest/dex/tokens/{}"
 RC = "https://api.rugcheck.xyz/v1/tokens/{}/report"
@@ -34,9 +35,24 @@ def _ms(iso):
         return None
 
 
+def _raw(addr: str) -> str:
+    """Raw workchain:hex form of an EQ/UQ address; "" when unparsable."""
+    try:
+        import base64
+        a0 = (addr or "").strip()
+        if ":" in a0:
+            return a0.lower()
+        b = base64.urlsafe_b64decode(a0 + "=" * (-len(a0) % 4))
+        if len(b) < 34:
+            return ""
+        return "%d:%s" % (b[1], b[2:34].hex())
+    except Exception:
+        return ""
+
+
 def _ds_pool(addr: str):
     try:
-        r = requests.get(f"https://api.dexscreener.com/latest/dex/tokens/{addr}", timeout=6)
+        r = requests.get(f"https://api.dexscreener.com/latest/dex/tokens/{addr}", timeout=6, headers=ton._hdr())
         if r.status_code != 200:
             return None
         ps = (r.json() or {}).get("pairs") or []
@@ -69,7 +85,7 @@ def _gt_pool(net: str, addr: str):
     r = None
     for i in range(2):
         try:
-            r = requests.get(GT.format(net, addr), headers={"Accept": "application/json"}, timeout=6)
+            r = requests.get(GT.format(net, addr), headers={"Accept": "application/json", **ton._hdr()}, timeout=6)
         except Exception:
             return None
         if r.status_code == 429:
@@ -94,7 +110,7 @@ def _find_pool(addr: str) -> str:
     out = ""
     try:
         hd = requests.get(f"{TONA}/v2/jettons/{addr}/holders",
-                          params={"limit": 8, "offset": 0}, timeout=8)
+                          params={"limit": 8, "offset": 0}, timeout=8, headers=ton._hdr())
         if hd.status_code == 200:
             for it in ((hd.json() or {}).get("addresses") or [])[:8]:
                 a0 = ((it.get("owner") or {}).get("address")) or ""
@@ -102,7 +118,7 @@ def _find_pool(addr: str) -> str:
                     continue
                 try:
                     ev = requests.get(f"{TONA}/v2/accounts/{a0}/events",
-                                      params={"limit": 12}, timeout=8)
+                                      params={"limit": 12}, timeout=8, headers=ton._hdr())
                     if ev.status_code != 200:
                         continue
                     for e in ((ev.json() or {}).get("events") or []):
@@ -127,7 +143,7 @@ def _fetch_ton(addr: str) -> dict:
            "lp_locked": None, "authorities": [], "verification": ""}
     meta = {}
     try:
-        r = requests.get(f"{TONA}/v2/jettons/{addr}", timeout=6)
+        r = requests.get(f"{TONA}/v2/jettons/{addr}", timeout=6, headers=ton._hdr())
         if r.status_code == 200:
             meta = r.json() or {}
     except Exception:
@@ -137,6 +153,24 @@ def _fetch_ton(addr: str) -> dict:
     out["symbol"] = jm.get("symbol") or ""
     out["name"] = jm.get("name") or ""
     out["decimals"] = int(jm.get("decimals") or 9)
+    if not jm.get("symbol"):
+        try:
+            _jr = requests.get("https://toncenter.com/api/v3/jetton/masters",
+                               params={"address": addr, "limit": 1}, timeout=5)
+            if _jr.status_code == 200:
+                _m0 = ((_jr.json() or {}).get("jetton_masters") or [{}])[0]
+                _jc = _m0.get("jetton_content") or {}
+                if isinstance(_jc.get("data"), dict):
+                    _jc = _jc["data"]
+                jm = {"symbol": _jc.get("symbol") or "", "name": _jc.get("name") or "",
+                      "decimals": _jc.get("decimals") or 9}
+                out["symbol"] = jm["symbol"]
+                out["name"] = jm["name"]
+                out["decimals"] = int(jm["decimals"] or 9)
+                if _m0.get("total_supply"):
+                    meta["total_supply"] = _m0["total_supply"]
+        except Exception:
+            pass
     try:
         out["supply"] = int(meta.get("total_supply") or 0) / (10 ** int(jm.get("decimals") or 9))
     except Exception:
@@ -147,7 +181,7 @@ def _fetch_ton(addr: str) -> dict:
         out["verification"] = (meta.get("verification") or "").lower()
         if int(meta.get("holders_count") or 0) > 20:
             hd = requests.get(f"{TONA}/v2/jettons/{addr}/holders",
-                              params={"limit": 10, "offset": 0}, timeout=6)
+                              params={"limit": 10, "offset": 0}, timeout=6, headers=ton._hdr())
             if hd.status_code == 200:
                 items = (hd.json() or {}).get("addresses") or []
                 tot = float(meta.get("total_supply") or 0)
@@ -181,7 +215,7 @@ def _fetch_ton(addr: str) -> dict:
         pass
     if not out.get("pair"):
         try:
-            _r2 = requests.get(DS.format(addr), timeout=8)
+            _r2 = requests.get(DS.format(addr), timeout=8, headers=ton._hdr())
             if _r2.status_code == 200:
                 _ps = [x for x in ((_r2.json() or {}).get("pairs") or [])
                        if (x.get("chainId") or "") == "ton"]
@@ -192,7 +226,7 @@ def _fetch_ton(addr: str) -> dict:
             pass
     if not out.get("pair"):
         try:
-            r = requests.get(f"{TONA}/v2/rates", params={"tokens": addr, "currencies": "usd"}, timeout=6)
+            r = requests.get(f"{TONA}/v2/rates", params={"tokens": addr, "currencies": "usd"}, timeout=6, headers=ton._hdr())
             rt = ((r.json() or {}).get("rates") or {}).get(addr) or {}
             usd = (rt.get("prices") or {}).get("USD")
             if usd:
@@ -208,20 +242,29 @@ def _fetch_ton(addr: str) -> dict:
         except Exception:
             pass
     if not (out.get("pair") or {}).get("pairAddress"):
+        _cv = ""
         try:
-            import services.ton_trading as _tt
-            _cv = _tt.presale_of(addr)
-            if _cv:
-                if not out.get("pair"):
-                    out["pair"] = {"chainId": "ton", "dexId": "curve",
-                                   "baseToken": {"address": addr,
-                                                 "name": jm.get("name") or "",
-                                                 "symbol": jm.get("symbol") or ""},
-                                   "info": {"imageUrl": jm.get("image"), "socials": []}}
-                out["pair"]["pairAddress"] = _cv
-                out["pair"]["dexId"] = "curve"
+            import services.chart as _ch0
+            _r0 = _raw(addr)
+            if _r0 and _ch0._dex_trades(_r0):
+                _cv = _r0
         except Exception:
-            pass
+            _cv = ""
+        if not _cv:
+            try:
+                import services.ton_trading as _tt
+                _cv = _tt.presale_of(addr)
+            except Exception:
+                _cv = ""
+        if _cv:
+            if not out.get("pair"):
+                out["pair"] = {"chainId": "ton", "dexId": "curve",
+                               "baseToken": {"address": addr,
+                                             "name": jm.get("name") or "",
+                                             "symbol": jm.get("symbol") or ""},
+                               "info": {"imageUrl": jm.get("image"), "socials": []}}
+            out["pair"]["pairAddress"] = _cv
+            out["pair"]["dexId"] = "curve"
     if out.get("pair") and not out["pair"].get("pairAddress"):
         try:
             _pl = _find_pool(addr)
@@ -234,13 +277,79 @@ def _fetch_ton(addr: str) -> dict:
         _pr = _f((out.get("pair") or {}).get("priceUsd"))
         if not _pr and (out.get("pair") or {}).get("pairAddress"):
             import services.chart as _ch
-            _cs = _ch._dex_candles(out["pair"]["pairAddress"], "15", 2)
-            if _cs:
-                _pr = float(_cs[-1]["c"])
-                out["pair"]["priceUsd"] = repr(_pr)
-        _sup = _f(meta.get("total_supply")) / 1e9
+            _tr = _ch._dex_trades(out["pair"]["pairAddress"])
+            if not _tr:
+                _alt, _altd = "", ""
+                _r1 = _raw(addr)
+                if _r1 and _ch._dex_trades(_r1):
+                    _alt, _altd = _r1, "curve"
+                if not _alt:
+                    try:
+                        _alt, _altd = _find_pool(addr) or "", "pool"
+                    except Exception:
+                        _alt = ""
+                if not _alt:
+                    try:
+                        import services.ton_trading as _tt1
+                        _alt, _altd = _tt1.presale_of(addr) or "", "curve"
+                    except Exception:
+                        _alt = ""
+                if _alt and _alt != out["pair"]["pairAddress"]:
+                    out["pair"]["pairAddress"] = _alt
+                    out["pair"]["dexId"] = _altd
+                    _tr = _ch._dex_trades(_alt)
+            if _tr:
+                _pn = float(_tr[-1][1])
+                out["pair"]["priceNative"] = repr(_pn)
+                _usd = float(_ch._tonusd() or 0)
+                _pr = _pn * _usd
+                if _pr:
+                    out["pair"]["priceUsd"] = repr(_pr)
+                _now = time.time()
+
+                def _seg(sec):
+                    _lo = _now - sec
+                    return [t for t in _tr if t[0] >= _lo]
+
+                def _pct(sec):
+                    _s = _seg(sec)
+                    if not _s:
+                        return "0"
+                    _p0 = float(_s[0][1])
+                    return ("%.2f" % ((_pn - _p0) / _p0 * 100.0)) if _p0 > 0 else "0"
+
+                out["pair"]["priceChange"] = {"m5": _pct(300), "h1": _pct(3600),
+                                              "h6": _pct(21600), "h24": _pct(86400)}
+                out["pair"]["volume"] = {"h24": "%.2f" % (sum(t[2] for t in _seg(86400)) * _usd)}
+                out["pair"]["pairCreatedAt"] = int(_tr[0][0] * 1000)
+                try:
+                    _bl = 0.0
+                    try:
+                        _ar = requests.get(f"{TONA}/v2/accounts/{out['pair']['pairAddress']}",
+                                           timeout=5, headers=ton._hdr())
+                        if _ar.status_code == 200:
+                            _bl = float((_ar.json() or {}).get("balance") or 0) / 1e9
+                    except Exception:
+                        _bl = 0.0
+                    if not _bl:
+                        for _u in ("https://toncenter.com/api/v2/getAddressBalance",
+                                   "https://toncenter.com/api/v3/addressInformation"):
+                            _br = requests.get(_u, params={"address": out["pair"]["pairAddress"]},
+                                               timeout=5)
+                            if _br.status_code == 200:
+                                _bd = _br.json() or {}
+                                _bl = _f(_bd.get("result") or _bd.get("balance")) / 1e9
+                                if _bl:
+                                    break
+                    if _bl:
+                        out["pair"]["liquidity"] = {"usd": "%.2f" % (_bl * 2 * _usd)}
+                except Exception:
+                    pass
+        _dec = int(out.get("decimals") or 9)
+        _sup = _f(meta.get("total_supply")) / (10 ** _dec)
         if _pr and _sup and out.get("pair") and not out["pair"].get("fdv"):
             out["pair"]["fdv"] = "%.2f" % (_pr * _sup)
+            out["pair"]["marketCap"] = out["pair"]["fdv"]
     except Exception:
         pass
     return out
@@ -295,7 +404,7 @@ def _fetch(mint: str) -> dict:
     out = {"pair": None, "rug": {}, "holders": None, "top10": None,
            "lp_locked": None, "authorities": []}
     try:
-        r = requests.get(DS.format(mint), timeout=6)
+        r = requests.get(DS.format(mint), timeout=6, headers=ton._hdr())
         if r.status_code == 200:
             pairs = (r.json() or {}).get("pairs") or []
             if pairs:
@@ -307,7 +416,7 @@ def _fetch(mint: str) -> dict:
         out["rug"] = {"score_normalised": _ton_score(pr)}
         return out
     try:
-        r = requests.get(RC.format(mint), timeout=6)
+        r = requests.get(RC.format(mint), timeout=6, headers=ton._hdr())
         if r.status_code == 200:
             d = r.json() or {}
             out["rug"] = d
@@ -413,7 +522,7 @@ def sol_market() -> dict:
         return _cache["data"]
     price, tx, vol = 0.0, 0, 0.0
     try:
-        r = requests.get(DS.format(SOL), timeout=8)
+        r = requests.get(DS.format(SOL), timeout=8, headers=ton._hdr())
         pairs = (r.json() or {}).get("pairs") or []
         for p in pairs[:8]:
             if not price:
@@ -452,7 +561,7 @@ def _search_ds(q: str, limit: int = 8, chain: str = "") -> list:
         return []
     want = "ton" if chain == "ton" else ("solana" if chain == "sol" else "")
     try:
-        r = requests.get(SRCH.format(q), timeout=6)
+        r = requests.get(SRCH.format(q), timeout=6, headers=ton._hdr())
         if r.status_code != 200:
             return []
         pairs = (r.json() or {}).get("pairs") or []
@@ -645,7 +754,7 @@ def _snapshot_raw(mint: str) -> dict:
     try:
         if is_ton(mint):
             return _snap_ton(mint)
-        r = requests.get(DS.format(mint), timeout=6)
+        r = requests.get(DS.format(mint), timeout=6, headers=ton._hdr())
         if r.status_code != 200:
             return {}
         pairs = (r.json() or {}).get("pairs") or []
@@ -681,7 +790,7 @@ def extra(mint: str) -> dict:
     if hit and _t.time() - hit[0] < 60:
         return hit[1]
     try:
-        r = requests.get(DS.format(mint), timeout=8)
+        r = requests.get(DS.format(mint), timeout=8, headers=ton._hdr())
         if r.status_code != 200:
             return {}
         pairs = (r.json() or {}).get("pairs") or []
@@ -732,14 +841,14 @@ def ton_trending(limit: int = 8) -> list:
         pass
     if not out:
         try:
-            items = [x for x in (requests.get(BOOST, timeout=8).json() or [])
+            items = [x for x in (requests.get(BOOST, timeout=8, headers=ton._hdr()).json() or [])
                      if x.get("chainId") == "ton"]
             for it in items[:limit]:
                 addr = it.get("tokenAddress")
                 if not addr:
                     continue
                 try:
-                    pairs = (requests.get(DS.format(addr), timeout=8).json() or {}).get("pairs") or []
+                    pairs = (requests.get(DS.format(addr), timeout=8, headers=ton._hdr()).json() or {}).get("pairs") or []
                     if not pairs:
                         continue
                     p = pairs[0]

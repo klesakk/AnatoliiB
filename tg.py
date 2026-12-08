@@ -3766,9 +3766,9 @@ async def show_card(bot: Bot, uid: int, chat_id: int, mint: str):
     _kb0 = InlineKeyboardMarkup(inline_keyboard=rows)
     _hc0 = _CARD_C.get((mint, tf))
     if _hc0 and time.time() - _hc0[0] < 15:
-        await render(bot, chat_id, uid, "\n".join(lines), _kb0, preview=preview, img=_hc0[1])
+        await render(bot, chat_id, uid, "\n".join(lines), _kb0, preview=None, img=_hc0[1])
         return
-    await render(bot, chat_id, uid, "\n".join(lines), _kb0, preview=preview)
+    await render(bot, chat_id, uid, "\n".join(lines), _kb0, preview=None)
 
     chart = ""
     net = _net0
@@ -3832,7 +3832,7 @@ async def show_card(bot: Bot, uid: int, chat_id: int, mint: str):
             asyncio.create_task(_warm_tfs(pl))
 
     await render(bot, chat_id, uid, "\n".join(lines),
-                 InlineKeyboardMarkup(inline_keyboard=rows), preview=preview,
+                 InlineKeyboardMarkup(inline_keyboard=rows), preview=None,
                  img=chart or None)
 
 @dp.message(S.search, ~F.text.startswith("/"))
