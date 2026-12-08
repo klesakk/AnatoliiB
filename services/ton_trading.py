@@ -494,9 +494,14 @@ def buy(conn, cfg, wallet_id, mint, nano, slip_bps=SLIP_BPS, quick=False, have_h
     if os.environ.get("TT_DEBUG"):
         base = _bal_retry(row["address"], mint, 1 if quick else 3)
         print("dbg base=%d value=%d ver=%s" % (base, int(q["value"]), q.get("ver")), flush=True)
-    if int(q.get("ver") or 2) == 1:
-        pm = q.get("pton_master") or ""
-        my_pton = jetton_wallet(row["address"], pm)
+    pm = q.get("pton_master") or ""
+    my_pton = ""
+    if int(q.get("ver") or 2) == 1 and pm:
+        try:
+            my_pton = jetton_wallet(row["address"], pm)
+        except Exception:
+            my_pton = ""
+    if my_pton:
         _send(phrase, row["derivation_index"], my_pton, int(nano) + 60_000_000,
               _ton_transfer_body(row["address"], nano, None), row["version"] or "",
               reserve=1_000_000, me=my_pton)
