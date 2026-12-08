@@ -634,34 +634,6 @@ def ton_trending(limit: int = 8) -> list:
     return out
 
 
-def trending(limit: int = 5) -> list:
-    if _t.time() - _trend["at"] < 120 and _trend["data"]:
-        return _trend["data"]
-    out = []
-    try:
-        items = [x for x in (requests.get(BOOST, timeout=8).json() or [])
-                 if x.get("chainId") == "solana"]
-        for it in items[:limit]:
-            addr = it.get("tokenAddress")
-            if not addr:
-                continue
-            try:
-                pairs = (requests.get(DS.format(addr), timeout=8).json() or {}).get("pairs") or []
-                if not pairs:
-                    continue
-                p = pairs[0]
-                b = p.get("baseToken") or {}
-                out.append({"mint": addr, "symbol": b.get("symbol") or "?",
-                            "liq": _f((p.get("liquidity") or {}).get("usd")),
-                            "chg": _f((p.get("priceChange") or {}).get("h24"))})
-            except Exception:
-                continue
-    except Exception:
-        pass
-    _trend.update(at=_t.time(), data=out)
-    return out
-
-
 _A = {"at": 0.0, "rows": []}
 _A_TTL = 900
 _A_BUSY = {"on": False}
@@ -733,12 +705,6 @@ def fetch(mint: str) -> dict:
         _F.clear()
     _F[mint] = (_t.time(), d)
     return d
-
-
-def trending(limit: int = 5) -> list:
-    rows = sorted(_assets(), key=lambda x: -x["liq"])[:limit]
-    return [{"symbol": r["symbol"], "mint": r["mint"], "liq": r["liq"], "chg": r["chg24"]}
-            for r in rows]
 
 
 def trending(limit: int = 5) -> list:

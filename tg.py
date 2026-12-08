@@ -316,7 +316,12 @@ async def render(bot: Bot, chat_id: int, uid: int, text: str, kb=None,
         MTYPE[uid] = want
         return
 
+_DBG_ON = bool(os.environ.get("CHART_DBG"))
+
+
 def _dbg(msg: str):
+    if not _DBG_ON:
+        return
     try:
         with open("/tmp/chart_dbg.log", "a", encoding="utf-8") as fh:
             fh.write(msg + "\n")
