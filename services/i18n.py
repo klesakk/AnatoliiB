@@ -671,6 +671,8 @@ _WORDS["tr"].update({"конкурир":"rekabet","чуж":"başkasının","ло
 _EN2RU.update({"describe":"опиши","issue":"проблема","goes":"уходит","moderators":"модераторам","one":"один","tap":"тап","out":"выход","attach":"приложи","about":"по","trade":"сделке","message":"сообщением","stop":"стоп"})
 
 _EXTRA = {
+    "торгуется": {"en": "is traded", "zh": "交易", "es": "se cotiza", "tr": "işlem görüyor"},
+    "внешнем": {"en": "external", "zh": "外部", "es": "externo", "tr": "harici"},
     "используйте": {"en": "use", "zh": "使用", "es": "use", "tr": "kullanın"},
     "рисковано": {"en": "risky", "zh": "风险", "es": "arriesgado", "tr": "riskli"},
     "депозит": {"en": "deposit", "zh": "存款", "es": "depósito", "tr": "depozito"},

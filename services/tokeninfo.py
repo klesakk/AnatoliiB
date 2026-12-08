@@ -207,11 +207,17 @@ def _fetch_ton(addr: str) -> dict:
                 }
         except Exception:
             pass
-    if out.get("pair") and not out["pair"].get("pairAddress"):
+    if not (out.get("pair") or {}).get("pairAddress"):
         try:
             import services.ton_trading as _tt
             _cv = _tt.presale_of(addr)
             if _cv:
+                if not out.get("pair"):
+                    out["pair"] = {"chainId": "ton", "dexId": "curve",
+                                   "baseToken": {"address": addr,
+                                                 "name": jm.get("name") or "",
+                                                 "symbol": jm.get("symbol") or ""},
+                                   "info": {"imageUrl": jm.get("image"), "socials": []}}
                 out["pair"]["pairAddress"] = _cv
                 out["pair"]["dexId"] = "curve"
         except Exception:
@@ -226,6 +232,12 @@ def _fetch_ton(addr: str) -> dict:
             pass
     try:
         _pr = _f((out.get("pair") or {}).get("priceUsd"))
+        if not _pr and (out.get("pair") or {}).get("pairAddress"):
+            import services.chart as _ch
+            _cs = _ch._dex_candles(out["pair"]["pairAddress"], "15", 2)
+            if _cs:
+                _pr = float(_cs[-1]["c"])
+                out["pair"]["priceUsd"] = repr(_pr)
         _sup = _f(meta.get("total_supply")) / 1e9
         if _pr and _sup and out.get("pair") and not out["pair"].get("fdv"):
             out["pair"]["fdv"] = "%.2f" % (_pr * _sup)

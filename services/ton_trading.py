@@ -693,6 +693,24 @@ def presale_of(mint: str) -> str:
                     break
     except Exception:
         pass
+    if not cand:
+        try:
+            r2 = requests.get("https://tonapi.io/v2/accounts/%s/events" % mint,
+                              params={"limit": 60}, timeout=10, headers=ton._hdr())
+            if r2.status_code == 200:
+                cnt: dict = {}
+                for e in (r2.json() or {}).get("events") or []:
+                    for a in e.get("actions") or []:
+                        c0 = ((a.get("SmartContractExec") or {}).get("contract")) or {}
+                        ad = c0.get("address") or ""
+                        if ad and not c0.get("is_wallet"):
+                            cnt[ad] = cnt.get(ad, 0) + 1
+                if cnt:
+                    b0 = max(cnt, key=lambda k: cnt[k])
+                    _PRESALE[mint] = (time.time(), b0)
+                    return b0
+        except Exception:
+            pass
     for h in cand:
         try:
             _r = requests.get("https://tonapi.io/v2/blockchain/transactions/%s" % h,
