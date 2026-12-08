@@ -125,11 +125,13 @@ def _min_out(d, slip_bps):
 
 
 def jetton_wallet(owner, jetton):
-    d = ton._get(f"/v2/accounts/{ton.raw(owner)}/jettons/{ton.raw(jetton)}", ttl=5)
-    a = (d or {}).get("address") or ((d or {}).get("wallet_address") or {}).get("address")
-    if not a:
-        raise SwapError("jetton-кошелёк не найден")
-    return Address(a).to_str()
+    for i in range(3):
+        d = ton._get(f"/v2/accounts/{ton.raw(owner)}/jettons/{ton.raw(jetton)}", ttl=0)
+        a = (d or {}).get("address") or ((d or {}).get("wallet_address") or {}).get("address")
+        if a:
+            return Address(a).to_str()
+        time.sleep(0.5)
+    raise SwapError("jetton-кошелёк не найден")
 def _swap_body(user, min_out, ask_wallet, referral=None, deadline=None, ref_fee=0, fwd_gas=0):
     if deadline is None:
         deadline = int(time.time()) + 1200
