@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Поиск: сначала локальный список токенов, сеть — только если не нашлось."""
+"""Поиск: сначала локальный список, сеть — только если не нашлось."""
 import pathlib, subprocess
 
 P = pathlib.Path("services/tokeninfo.py")
@@ -15,7 +15,7 @@ def sub(old, new, tag):
     src = src.replace(old, new, 1)
     print("вставлено:", tag)
 
-sub('''_SR: dict = {}''',
+sub('_SR: dict = {}',
 '''_SR: dict = {}
 
 
