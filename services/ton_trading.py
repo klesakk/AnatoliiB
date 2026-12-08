@@ -437,7 +437,13 @@ def _sim_best(offer, ask, units, slip_bps, fee_bps=None, mint="", limit=4):
             best = (key, d)
     if best:
         return best[1]
-    return _sim(offer, ask, units, slip_bps, fee_bps, pools[0] if pools else "")
+    try:
+        return _sim(offer, ask, units, slip_bps, fee_bps, pools[0] if pools else "")
+    except SwapError as e:
+        t = str(e)
+        if "locked" in t or "1999" in t or "1051" in t:
+            raise SwapError("токен торгуется на внешнем DEX, маршрута ston.fi нет")
+        raise
 
 def _slip(nano):
     t = int(nano) / NANO
@@ -455,7 +461,7 @@ def _slip(nano):
 def quote_buy(mint, nano, slip_bps=SLIP_BPS, quick=False):
     _u = int(slip_bps or 0)
     slip = _slip(nano) if _u <= 0 else min(_u, 2000)
-    d = _sim_best(TON_ASSET, mint, nano, slip, 0, mint, 1 if quick else 4)
+    d = _sim_best(TON_ASSET, mint, nano, slip, 0, mint, 1 if quick else 8)
     gp = d.get("gas_params") or {}
     gas = _gas(gp, GAS_FWD_T2J)
     fwd_v = int(gp.get("estimated_gas_consumption") or 0)

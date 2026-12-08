@@ -84,6 +84,44 @@ def _gt_pool(net: str, addr: str):
     return max(d, key=lambda p: _f((p.get("attributes") or {}).get("reserve_in_usd")))
 
 
+_PF: dict = {}
+
+
+def _find_pool(addr: str) -> str:
+    hit = _PF.get(addr)
+    if hit and time.time() - hit[0] < 3600:
+        return hit[1]
+    out = ""
+    try:
+        hd = requests.get(f"{TONA}/v2/jettons/{addr}/holders",
+                          params={"limit": 8, "offset": 0}, timeout=8)
+        if hd.status_code == 200:
+            for it in ((hd.json() or {}).get("addresses") or [])[:8]:
+                a0 = ((it.get("owner") or {}).get("address")) or ""
+                if not a0 or a0 == addr:
+                    continue
+                try:
+                    ev = requests.get(f"{TONA}/v2/accounts/{a0}/events",
+                                      params={"limit": 12}, timeout=8)
+                    if ev.status_code != 200:
+                        continue
+                    for e in ((ev.json() or {}).get("events") or []):
+                        for act in (e.get("actions") or []):
+                            if act.get("JettonSwap"):
+                                out = a0
+                                break
+                        if out:
+                            break
+                except Exception:
+                    continue
+                if out:
+                    break
+    except Exception:
+        pass
+    _PF[addr] = (time.time(), out)
+    return out
+
+
 def _fetch_ton(addr: str) -> dict:
     out = {"pair": None, "rug": {}, "holders": None, "top10": None,
            "lp_locked": None, "authorities": [], "verification": ""}
@@ -143,6 +181,17 @@ def _fetch_ton(addr: str) -> dict:
         pass
     if not out.get("pair"):
         try:
+            _r2 = requests.get(DS.format(addr), timeout=8)
+            if _r2.status_code == 200:
+                _ps = [x for x in ((_r2.json() or {}).get("pairs") or [])
+                       if (x.get("chainId") or "") == "ton"]
+                if _ps:
+                    _p2 = max(_ps, key=lambda x: _f((x.get("liquidity") or {}).get("usd")))
+                    out["pair"] = _p2
+        except Exception:
+            pass
+    if not out.get("pair"):
+        try:
             r = requests.get(f"{TONA}/v2/rates", params={"tokens": addr, "currencies": "usd"}, timeout=6)
             rt = ((r.json() or {}).get("rates") or {}).get(addr) or {}
             usd = (rt.get("prices") or {}).get("USD")
@@ -158,6 +207,30 @@ def _fetch_ton(addr: str) -> dict:
                 }
         except Exception:
             pass
+    if out.get("pair") and not out["pair"].get("pairAddress"):
+        try:
+            import services.ton_trading as _tt
+            _cv = _tt.presale_of(addr)
+            if _cv:
+                out["pair"]["pairAddress"] = _cv
+                out["pair"]["dexId"] = "curve"
+        except Exception:
+            pass
+    if out.get("pair") and not out["pair"].get("pairAddress"):
+        try:
+            _pl = _find_pool(addr)
+            if _pl:
+                out["pair"]["pairAddress"] = _pl
+                out["pair"]["dexId"] = "pool"
+        except Exception:
+            pass
+    try:
+        _pr = _f((out.get("pair") or {}).get("priceUsd"))
+        _sup = _f(meta.get("total_supply")) / 1e9
+        if _pr and _sup and out.get("pair") and not out["pair"].get("fdv"):
+            out["pair"]["fdv"] = "%.2f" % (_pr * _sup)
+    except Exception:
+        pass
     return out
 
 
@@ -311,6 +384,8 @@ def verdict(info: dict) -> tuple[str, list[str]]:
     hc = int(info.get("holders") or 0)
     if info.get("top10") is not None and info["top10"] > (60 if hc < 100 else 40):
         warns.append(f"топ-10 держат {info['top10']:.0f}%")
+    warns = list(dict.fromkeys(warns))
+    dangers = list(dict.fromkeys(dangers))
     if dangers:
         return "bad", dangers + warns
     if warns or score >= 60:

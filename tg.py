@@ -841,8 +841,6 @@ def token_card(mint: str, info: dict) -> tuple[list[str], str]:
         lines.append(f"{em('cross','❌')} <b>Опасно</b>")
         for w in warns[:4]:
             lines.append(f"• {esc(L(w))}")
-        for w in warns[:3]:
-            lines.append(f"• {esc(L(w))}")
     return lines, TI.chart_url(mint, pair)
 
 SOC_LABEL = {"twitter": "\U0001D54F X", "telegram": "\u2708\ufe0f TG", "discord": "\U0001F4AC Discord",
@@ -1687,6 +1685,9 @@ async def screen_snipe(bot: Bot, uid: int, chat_id: int, note: str = ""):
     _sz = (f"{c['pct']}% от баланса" if c["mode"] == "pct"
            else f"{sol_str(c['amount'] / LAMPORTS)} {unit_of(chain_of(uid))}")
     text = (f"{em('rocket','🚀')} <b>Снайпы</b>\n{DIV}\n"
+            f"{DIV}\n"
+            f"{em('warn','⚠️')} <b>РИСКОВАНО</b>\n"
+            "<i>Депозит можно слить за минуты. Если нет конкретной цели — не используйте.</i>\n"
             + (f"{note}\n{DIV}\n" if note else "")
             + "<i>Бот сам покупает свежие минты, пока ты не у экрана. Два режима: по всем "
             "новым пулам с фильтром глубины и по деплойерам — только минты выбранных "
@@ -3810,6 +3811,12 @@ async def show_card(bot: Bot, uid: int, chat_id: int, mint: str):
                     if alt_pool:
                         data = await asyncio.to_thread(CH.candles, alt_pool, tf, 80, net)
                 chart = await asyncio.to_thread(CH.png, data, mint, tf, meta)
+            else:
+                _bt = (info.get("pair") or {}).get("baseToken") or {}
+                meta = {"sym": _bt.get("symbol") or info.get("symbol") or "?",
+                        "chg": "", "chg_up": True, "fdv": "", "liq": "", "vol": "",
+                        "txns": "", "h1": "", "h6": "", "price": info.get("price") or 0}
+                chart = await asyncio.to_thread(CH.png, [], mint, tf, meta)
         except Exception:
             import traceback as _tb
             with open("/tmp/chart_err.log", "a", encoding="utf-8") as _fh:

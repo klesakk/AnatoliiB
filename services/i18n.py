@@ -671,6 +671,14 @@ _WORDS["tr"].update({"конкурир":"rekabet","чуж":"başkasının","ло
 _EN2RU.update({"describe":"опиши","issue":"проблема","goes":"уходит","moderators":"модераторам","one":"один","tap":"тап","out":"выход","attach":"приложи","about":"по","trade":"сделке","message":"сообщением","stop":"стоп"})
 
 _EXTRA = {
+    "используйте": {"en": "use", "zh": "使用", "es": "use", "tr": "kullanın"},
+    "рисковано": {"en": "risky", "zh": "风险", "es": "arriesgado", "tr": "riskli"},
+    "депозит": {"en": "deposit", "zh": "存款", "es": "depósito", "tr": "depozito"},
+    "слить": {"en": "drain", "zh": " сливать", "es": "drenar", "tr": "eritmek"},
+    "минуты": {"en": "minutes", "zh": "分钟", "es": "minutos", "tr": "dakikalar"},
+    "конкретной": {"en": "specific", "zh": "具体", "es": "concreta", "tr": "belirli"},
+    "цели": {"en": "goal", "zh": "目标", "es": "objetivo", "tr": "hedef"},
+    "не используйте": {"en": "do not use", "zh": "不要使用", "es": "no lo use", "tr": "kullanmayın"},
     "стр": {"en": "p.", "zh": "页", "es": "p.", "tr": "s."},
     "деплойер": {"en": "deployer", "zh": "部署者", "es": "desplegador", "tr": "dağıtıcı"},
     "деплойера": {"en": "deployer's", "zh": "部署者的", "es": "del desplegador", "tr": "dağıtıcının"},
