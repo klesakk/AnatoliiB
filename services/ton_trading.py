@@ -421,8 +421,8 @@ def _pools(mint: str) -> list:
     _POOL_C[mint] = (time.time(), out)
     return out
 
-def _sim_best(offer, ask, units, slip_bps, fee_bps=None, mint=""):
-    pools = _pools(mint)[:4]
+def _sim_best(offer, ask, units, slip_bps, fee_bps=None, mint="", limit=4):
+    pools = _pools(mint)[:limit]
     best = None
     for pool in pools:
         try:
@@ -450,10 +450,10 @@ def _slip(nano):
     return 1000
 
 
-def quote_buy(mint, nano, slip_bps=SLIP_BPS):
+def quote_buy(mint, nano, slip_bps=SLIP_BPS, quick=False):
     _u = int(slip_bps or 0)
     slip = _slip(nano) if _u <= 0 else min(_u, 2000)
-    d = _sim_best(TON_ASSET, mint, nano, slip, 0, mint)
+    d = _sim_best(TON_ASSET, mint, nano, slip, 0, mint, 1 if quick else 4)
     gp = d.get("gas_params") or {}
     gas = _gas(gp, GAS_FWD_T2J)
     fwd_v = int(gp.get("estimated_gas_consumption") or 0)
@@ -479,7 +479,7 @@ def buy(conn, cfg, wallet_id, mint, nano, slip_bps=SLIP_BPS, quick=False, have_h
     row, phrase = _phrase(conn, cfg, wallet_id)
     if (row["chain"] or "sol") != "ton":
         raise SwapError("кошелёк не TON")
-    q = quote_buy(mint, nano, slip_bps)
+    q = quote_buy(mint, nano, slip_bps, quick)
     need = int(q["value"])
     have = int(have_hint) or int(ton.balance(row["address"]) * NANO)
     if have < need + 1_000_000:
@@ -488,8 +488,9 @@ def buy(conn, cfg, wallet_id, mint, nano, slip_bps=SLIP_BPS, quick=False, have_h
             raise SwapError("мало TON: %.4f, нужно %.4f" % (have / NANO, (need + 1_000_000) / NANO))
         q["value"] = v
     q["gas"] = max(int(q["gas"]), 70_000_000)
-    base = _bal_retry(row["address"], mint)
+    base = 0
     if os.environ.get("TT_DEBUG"):
+        base = _bal_retry(row["address"], mint, 1 if quick else 3)
         print("dbg base=%d value=%d ver=%s" % (base, int(q["value"]), q.get("ver")), flush=True)
     if int(q.get("ver") or 2) == 1:
         pm = q.get("pton_master") or ""
@@ -498,8 +499,8 @@ def buy(conn, cfg, wallet_id, mint, nano, slip_bps=SLIP_BPS, quick=False, have_h
               _ton_transfer_body(row["address"], nano, None), row["version"] or "",
               reserve=1_000_000, me=my_pton)
         got = 0
-        for _ in range(10):
-            time.sleep(2)
+        for _ in range(2 if quick else 10):
+            time.sleep(0.8 if quick else 2)
             try:
                 got = token_balance(row["address"], pm)
             except Exception:
@@ -507,7 +508,10 @@ def buy(conn, cfg, wallet_id, mint, nano, slip_bps=SLIP_BPS, quick=False, have_h
             if got >= int(nano):
                 break
         if got <= 0:
-            raise SwapError("pTON не смонтировался")
+            if quick:
+                got = int(nano)
+            else:
+                raise SwapError("pTON не смонтировался")
         amt = min(got, int(nano))
         body = _swap_body_v1(row["address"], q["min_out"], q["ask_wallet"])
         payload = _transfer(q["pay_to"], amt, row["address"], int(q.get("fwd") or 0), body)
@@ -882,7 +886,7 @@ def run_get(addr: str, method: str, tries: int = 3):
 _BD = {}
 
 
-def bonding_data(mint: str, ttl: float = 3.0) -> list:
+def bonding_data(mint: str, ttl: float = 5.0) -> list:
     hit = _BD.get(mint)
     if hit and time.time() - hit[0] < ttl:
         return hit[1]

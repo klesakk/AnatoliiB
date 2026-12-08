@@ -488,7 +488,13 @@ def slip_by_pos(c, pid: int) -> int:
     return slip_by_wallet(c, r["wallet_id"]) if r else 800
 
 
+_LIMC: dict = {}
+
+
 def _limits(c, client_id: int) -> dict:
+    _h = _LIMC.get(client_id)
+    if _h and time.time() - _h[0] < 60:
+        return dict(_h[1])
     row = c.execute("SELECT * FROM limits WHERE client_id = ?", (client_id,)).fetchone()
     ch = c.execute("SELECT chain FROM clients WHERE id = ?", (client_id,)).fetchone()
     out = dict(DEFAULTS)
@@ -498,11 +504,13 @@ def _limits(c, client_id: int) -> dict:
         for k in DEFAULTS:
             if row[k] is not None:
                 out[k] = row[k]
+    _LIMC[client_id] = (time.time(), dict(out))
     return out
 
 
 def _set_limit(c, client_id: int, field: str, value):
     assert field in DEFAULTS
+    _LIMC.pop(client_id, None)
     c.execute(f"""INSERT INTO limits (client_id, {field}) VALUES (?,?)\n              ON CONFLICT(client_id) DO UPDATE SET {field} = excluded.{field}""",
           (client_id, value))
     c.commit()
@@ -1351,27 +1359,19 @@ async def screen_positions(bot: Bot, uid: int, chat_id: int, page: int = 0):
         def one(p):
             spent = (p["spent_lamports"] or 0) / LAMPORTS
             hit = _PNLC.get(p["id"])
-            if hit and time.time() - hit[0] < 45:
+            if hit and time.time() - hit[0] < 120:
                 return spent, hit[1], hit[2]
             try:
-                cur = 0.0
-                try:
-                    snap = TI.snapshot(p["mint"])
-                    cur = snap.get("price") or 0
-                except Exception:
-                    cur = 0.0
-                if not cur:
+                cur_ton = float(Pos.current_price_ton(p) or 0)
+                if not cur_ton and _usd:
                     try:
-                        _pt = Pos.current_price_ton(p)
+                        cur_ton = float(TI.snapshot(p["mint"]).get("price") or 0) / _usd
                     except Exception:
-                        _pt = 0.0
-                    if _pt > 0 and _usd:
-                        cur = _pt * _usd
+                        cur_ton = 0.0
                 ent = float(p["entry_price"] or 0)
                 if not ent:
                     ent = Pos.entry_price(p["spent_lamports"], p["amount_raw"],
                                           p["token_decimals"] or 9) or 0
-                cur_ton = (cur / _usd) if _usd else 0
                 if cur_ton and ent:
                     dd = (cur_ton - ent) / ent * 100
                     pnl = " %s%.0f%%" % ("+" if dd >= 0 else "", dd)
@@ -1381,7 +1381,7 @@ async def screen_positions(bot: Bot, uid: int, chat_id: int, page: int = 0):
                 pass
             return spent, "", 0.0
 
-        with ThreadPoolExecutor(6) as ex:
+        with ThreadPoolExecutor(8) as ex:
             return list(ex.map(one, _part))
 
     def _paint(vals):
@@ -3962,6 +3962,70 @@ async def cb_card_buy(cb: CallbackQuery, state: FSMContext):
         return
     await show_token_amount(cb.bot, uid, chat_id, mint, state)
 
+async def _ton_settle(bot, uid, chat_id, wid, mint, lamports, pid, sig, out_raw, b0, ex_id):
+    def _poll():
+        c = _conn()
+        try:
+            wa = c.execute("SELECT address FROM wallets WHERE id = ?", (wid,)).fetchone()
+            addr = wa["address"]
+            have = 0
+            for _ in range(9):
+                try:
+                    have = TT.token_balance(addr, mint) - b0
+                except Exception:
+                    have = 0
+                if have > 0:
+                    break
+                time.sleep(1.0)
+            if have <= 0:
+                c.execute("DELETE FROM positions WHERE id = ? AND status = 'pending'", (pid,))
+                c.commit()
+                return None
+            try:
+                dec = int(TT.token_meta(mint).get("decimals") or 9)
+            except Exception:
+                dec = 9
+            if ex_id:
+                row = c.execute("SELECT amount_raw, spent_lamports FROM positions WHERE id = ?",
+                                (ex_id,)).fetchone()
+                if row:
+                    oa = int(row["amount_raw"] or 0) + have
+                    osp = int(row["spent_lamports"] or 0) + int(lamports)
+                    c.execute("UPDATE positions SET amount_raw = ?, amount_start = ?, spent_lamports = ?,"
+                              " spent_start = ?, entry_price = ?, token_decimals = ? WHERE id = ?",
+                              (oa, oa, osp, osp, Pos.entry_price(osp, oa, dec), dec, ex_id))
+                    c.execute("DELETE FROM positions WHERE id = ?", (pid,))
+                    c.commit()
+                    return ex_id
+            ep = Pos.entry_price(int(lamports), have, dec)
+            c.execute("UPDATE positions SET amount_raw = ?, amount_start = ?, spent_start = ?,"
+                      " entry_price = ?, token_decimals = ?, base_bal = ?, status = 'open'"
+                      " WHERE id = ?", (have, have, int(lamports), ep, dec, b0, pid))
+            c.commit()
+            return pid
+        finally:
+            c.close()
+
+    try:
+        oid = await asyncio.to_thread(_poll)
+    except Exception as e:
+        await render(bot, chat_id, uid,
+                     f"{em('cross', '❌')} <b>Не подтвердилось</b>\n<code>{str(e)[:160]}</code>", kb_back())
+        return
+    if not oid:
+        await render(bot, chat_id, uid,
+                     f"{em('cross', '❌')} <b>Жетоны не пришли</b>\n"
+                     f"<a href=\"{_tx_url(sig)}\">транзакция</a>\n\n"
+                     "<i>Своп ушёл, но баланс токена не вырос — позиция не открыта.</i>", kb_back())
+        return
+    STATE_DATA.setdefault(uid, {})["pos_id"] = oid
+    _p, _c, _k = await ton_pos_card(uid, oid, sig)
+    if _p:
+        await render(bot, chat_id, uid, _c, _k, img=_p)
+    else:
+        await render(bot, chat_id, uid, _c, _k)
+
+
 @dp.callback_query(F.data.startswith("a:"))
 async def cb_amount(cb: CallbackQuery, state: FSMContext):
     await cb.answer()
@@ -4238,56 +4302,20 @@ async def cb_buy_go(cb: CallbackQuery, state: FSMContext):
                 except Exception:
                     _b0 = 0
                 try:
-                    r = TT.buy(c, cfg, wid, mint, lamports, slip)
+                    r = TT.buy(c, cfg, wid, mint, lamports, slip, quick=True)
                 except Exception:
                     c.execute("DELETE FROM positions WHERE id = ? AND status = 'pending'", (_pid,))
                     c.commit()
                     raise
-                got = int(r.get("filled") or r["out_raw"])
-                _w = c.execute("SELECT address FROM wallets WHERE id = ?", (wid,)).fetchone()
-                _have = 0
-                for _ in range(6):
-                    try:
-                        _have = TT.token_balance(_w["address"], mint) - _b0
-                    except Exception:
-                        _have = 0
-                    if _have > 0:
-                        break
-                    time.sleep(2)
-                if _have <= 0:
-                    c.execute("DELETE FROM positions WHERE id = ? AND status = 'pending'", (_pid,))
-                    c.commit()
-                    return "ton:" + (r.get("hash") or r["wallet"]), int(r["out_raw"]), None
-                try:
-                    _dec = int(TT.token_meta(mint).get("decimals") or 9)
-                except Exception:
-                    _dec = 9
-                _ep = Pos.entry_price(int(lamports), _have, _dec)
-                if _ex is not None:
-                    _oid = int(_ex["id"])
-                    _oa = int(_ex["amount_raw"] or 0) + _have
-                    _os = int(_ex["spent_lamports"] or 0) + int(lamports)
-                    c.execute(
-                        "UPDATE positions SET amount_raw = ?, amount_start = ?, spent_lamports = ?,"
-                        " spent_start = ?, entry_price = ?, token_decimals = ? WHERE id = ?",
-                        (_oa, _oa, _os, _os, Pos.entry_price(_os, _oa, _dec), _dec, _oid))
-                    c.execute("DELETE FROM positions WHERE id = ?", (_pid,))
-                    c.commit()
-                    return "ton:" + (r.get("hash") or r["wallet"]), int(r["out_raw"]), _oid
-                c.execute(
-                    "UPDATE positions SET amount_raw = ?, amount_start = ?, spent_start = ?,"
-                    " entry_price = ?, token_decimals = ?, base_bal = ?, status = 'open'"
-                    " WHERE id = ?",
-                    (_have, _have, int(lamports), _ep, _dec, _b0, _pid))
-                c.commit()
-                return "ton:" + (r.get("hash") or r["wallet"]), int(r["out_raw"]), _pid
+                return ("ton:" + (r.get("hash") or r["wallet"]), int(r.get("out_raw") or 0),
+                        _pid, _b0, int(_ex["id"]) if _ex is not None else 0)
             sig, q = T.buy(c, cfg, wid, mint, lamports, slip)
             return sig, int(q.get("outAmount", 0)), None
         finally:
             c.close()
 
     try:
-        sig, out_raw, pid = await asyncio.to_thread(work)
+        sig, out_raw, pid, _b0, _exid = await asyncio.to_thread(work)
         await asyncio.to_thread(set_chain, uid, tchain)
         out = out_raw / LAMPORTS
     except Exception as e:
@@ -4333,6 +4361,15 @@ async def cb_buy_go(cb: CallbackQuery, state: FSMContext):
         _BUSY.pop(uid, None)
 
     STATE_DATA.pop(uid, None)
+    if tchain == "ton" and str(sig).startswith("ton:"):
+        await render(cb.bot, chat_id, uid,
+                     f"{em('check', '✅')} <b>Отправлено</b>\n<code>{mint}</code>\n{DIV}\n"
+                     f"потрачено: <b>{sol_str(lamports / LAMPORTS)} {unit_of(tchain)}</b>\n"
+                     f"<a href=\"{_tx_url(sig)}\">транзакция</a>\n{DIV}\n"
+                     "<i>Жду подтверждения сети — карточка появится сама.</i>", kb_busy())
+        asyncio.create_task(_ton_settle(cb.bot, uid, chat_id, wid, mint, lamports,
+                                        pid, sig, out_raw, _b0, _exid))
+        return
     if sig == "paper":
         note = (f"{em('check', '✅')} <b>Куплено</b>\n<code>{mint}</code>\n{DIV}\n"
                 f"потрачено: <b>{sol_str(lamports / LAMPORTS)} {unit_of(tchain)}</b>\n{DIV}\n"
@@ -4690,7 +4727,7 @@ def _hold(meta: dict) -> int:
 async def pos_metrics(uid: int, pid: int, tf: str = "15"):
     key = "%d:%s" % (pid, tf)
     hit = _METRICS.get(key)
-    if hit and time.time() - hit[0] < 20:
+    if hit and time.time() - hit[0] < 10:
         return hit[1]
 
     def q():
@@ -4762,11 +4799,30 @@ async def pos_metrics(uid: int, pid: int, tf: str = "15"):
         _CURVE[mint] = (time.time(), v)
         return v
 
-    meta, usd, ex = await asyncio.gather(_meta(), _usd(), _ex())
+    meta, usd = await asyncio.gather(_meta(), _usd())
+    if (TT._CURVE_C.get(mint) or (0, False))[1]:
+        ex = (_EXC.get(mint) or (0, {}))[1] or {}
+    else:
+        try:
+            ex = await asyncio.wait_for(_ex(), 2.0)
+        except Exception:
+            ex = (_EXC.get(mint) or (0, {}))[1] or {}
     _cv = _CURVE.get(mint)
     _tax, _liq_ton = (_cv[1] if _cv else (0, 0.0))
     asyncio.create_task(_taxf())
-    px = float(ex.get("price") or 0)
+    _pv = 0.0
+    try:
+        _pv = float(await asyncio.to_thread(Pos.current_price_ton, pos) or 0)
+    except Exception:
+        _pv = 0.0
+    if _pv <= 0:
+        try:
+            _sn = float((await asyncio.to_thread(TI.snapshot, mint) or {}).get("price") or 0)
+        except Exception:
+            _sn = 0.0
+        if _sn > 0 and usd:
+            _pv = _sn / usd
+    px = (_pv * usd) if _pv > 0 else float(ex.get("price") or 0)
     bal = 0.0
     dec = int(meta.get("decimals") or pos.get("token_decimals") or 9)
     spent = int(pos["spent_lamports"] or 0) / LAMPORTS
@@ -4797,25 +4853,25 @@ async def pos_metrics(uid: int, pid: int, tf: str = "15"):
     if worth <= 0:
         worth = spent
     pnl = ((gross - spent) / spent * 100) if (spent and gross > 0) else 0.0
-    _pv = 0.0
-    try:
-        _pv = float(await asyncio.to_thread(Pos.current_price_ton, pos))
-    except Exception:
-        _pv = 0.0
     _e_ton0 = (spent / tok) if tok else 0.0
-    if _pv <= 0 and worth > 0 and tok:
+    if _pv <= 0 and worth > 0 and tok and gross > 0:
         _pv = worth / tok
     if _e_ton0 > 0 and _pv > 0:
         pnl = (_pv / _e_ton0 - 1.0) * 100.0
+    _pc = _PNLC.get(pid)
+    if _pc and time.time() - _pc[0] < 120 and _pv > 0:
+        pnl = _pc[2]
+    if _pv > 0 and _e_ton0 > 0:
+        if len(_PNLC) > 500:
+            _PNLC.clear()
+        _PNLC[pid] = (time.time(), " %s%.0f%%" % ("+" if pnl >= 0 else "", pnl), pnl)
+    if spent:
+        gross = spent * (1.0 + pnl / 100.0)
+        worth = gross * 0.975
     data = []
     closes = []
     if time.time() - (_CLOSES.get("_at:" + mint) or 0) > 45:
         try:
-            try:
-                pool = ex.get("pair") or await asyncio.wait_for(
-                    asyncio.to_thread(CH.resolve, mint, "ton"), 3.0)
-            except Exception:
-                pool = ex.get("pair") or ""
             def _smp0():
                 _c0 = _conn()
                 try:
@@ -4823,9 +4879,17 @@ async def pos_metrics(uid: int, pid: int, tf: str = "15"):
                 finally:
                     _c0.close()
             _s0 = await asyncio.to_thread(_smp0)
-            if len(_s0) >= 2:
+            pool = ex.get("pair") or ""
+            if not pool:
+                data = _s0
+            elif len(_s0) >= 2:
                 data = _s0
             else:
+                try:
+                    pool = await asyncio.wait_for(
+                        asyncio.to_thread(CH.resolve, mint, "ton"), 3.0)
+                except Exception:
+                    pool = ""
                 try:
                     data = (await asyncio.wait_for(
                         asyncio.to_thread(CH.candles, pool, tf, 90, "ton"), 3.0)) if pool else []
@@ -4881,10 +4945,10 @@ async def pos_metrics(uid: int, pid: int, tf: str = "15"):
            "src": (pos.get("source") or ""),
            "src_addr": (pos.get("source_addr") or ""),
            "entry": Pos.usd_entry(pos, usd) or ((spent * usd / tok) if tok else 0.0), "worth": worth, "gross": gross, "pnl": pnl,
-           "entry_ton": (spent / tok) if tok else 0.0,
+           "entry_ton": float((spent / tok) if tok else 0.0),
            "tax": _tax, "liq_ton": _liq_ton,
            "out25": worth * 0.25, "out50": worth * 0.5, "out100": worth,
-           "px_ton": _pv or _pt0 or ((px / usd) if (usd and px) else 0.0),
+           "px_ton": float(_pv or _pt0 or ((px / usd) if (usd and px) else 0.0) or 0),
            "closes": closes, "dur": dur, "tz": tz_of(uid), "holders": _hold(meta),
            "ex": ex, "bal": bal, "lo24": lo24, "hi24": hi24, "ohlc": ohlc}
     _METRICS[key] = (time.time(), out)

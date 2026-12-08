@@ -2618,3 +2618,8 @@ _EXTRA.setdefault("фоне", {"en": "background", "zh": "后台", "es": "fondo"
 if not any("фоне" == _k for _k, _ in _B):
     _B.append(("фоне", re.compile(re.escape("фоне"), re.I)))
 _EXTRA_PAT = re.compile("|".join(_p if isinstance(_p, str) else _p.pattern for _, _p in _B), re.I)
+
+_EXTRA.setdefault("сама", {"en": "by itself", "zh": "自动", "es": "sola", "tr": "kendi"})
+if not any("сама" == _k for _k, _ in _B):
+    _B.append(("сама", re.compile(re.escape("сама"), re.I)))
+_EXTRA_PAT = re.compile("|".join(_p if isinstance(_p, str) else _p.pattern for _, _p in _B), re.I)
