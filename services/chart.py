@@ -750,7 +750,7 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
                     _cc = float(_x.get("c") or 0)
                 except Exception:
                     continue
-                if _hh > _ll > 0 and _oo > 0 and _cc > 0:
+                if _hh >= _ll > 0 and _oo > 0 and _cc > 0:
                     _cbars.append((_oo, _hh, _ll, _cc))
         _cndl = len(_cbars) >= 12
         hi = max(_vals)
@@ -1177,7 +1177,7 @@ def pos_png(pnl_pct: float, spent: float, tokens: float, unit: str, sym: str, si
                     _c = float(x.get("c") or 0)
                 except Exception:
                     continue
-                if _h > _l > 0 and _o > 0 and _c > 0:
+                if _h >= _l > 0 and _o > 0 and _c > 0:
                     _bars.append((_o, _h, _l, _c))
         _cndl = len(_bars) >= 12
         _a = float(entry_px or 0)
