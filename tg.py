@@ -6833,6 +6833,15 @@ def _clean_charts(max_age: float = 86400) -> None:
         pass
 
 
+def _warm_chart() -> None:
+    try:
+        CH._model()
+        for _s in (11, 13, 16, 17, 30):
+            CH._f(_s)
+    except Exception:
+        pass
+
+
 async def main():
     migrate()
     asyncio.create_task(asyncio.to_thread(_clean_charts))
@@ -6840,6 +6849,7 @@ async def main():
     logging.getLogger("aiogram.event").setLevel(logging.WARNING)
     await startup_check(bot)
     asyncio.create_task(asyncio.to_thread(TI.warm))
+    asyncio.create_task(asyncio.to_thread(_warm_chart))
     asyncio.create_task(monitor(bot))
     asyncio.create_task(engines.snipe_loop(bot, cfg, SLIP))
     asyncio.create_task(engines.dep_loop(bot, cfg, SLIP))
