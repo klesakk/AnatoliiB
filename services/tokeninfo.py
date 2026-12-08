@@ -1,3 +1,4 @@
+import threading
 import requests, time
 from urllib.parse import quote
 
@@ -85,7 +86,7 @@ def _gt_pool(net: str, addr: str):
 
 def _fetch_ton(addr: str) -> dict:
     out = {"pair": None, "rug": {}, "holders": None, "top10": None,
-           "lp_locked": None, "authorities": []}
+           "lp_locked": None, "authorities": [], "verification": ""}
     meta = {}
     try:
         r = requests.get(f"{TONA}/v2/jettons/{addr}", timeout=6)
@@ -104,6 +105,19 @@ def _fetch_ton(addr: str) -> dict:
         out["supply"] = 0
     if (meta.get("admin") or {}).get("address"):
         out["authorities"].append("админ")
+    try:
+        out["verification"] = (meta.get("verification") or "").lower()
+        if int(meta.get("holders_count") or 0) > 20:
+            hd = requests.get(f"{TONA}/v2/jettons/{addr}/holders",
+                              params={"limit": 10, "offset": 0}, timeout=6)
+            if hd.status_code == 200:
+                items = (hd.json() or {}).get("addresses") or []
+                tot = float(meta.get("total_supply") or 0)
+                top = sum(float(i.get("balance") or 0) for i in items[:10])
+                if tot > 0 and top > 0:
+                    out["top10"] = min(100.0, top / tot * 100.0)
+    except Exception:
+        pass
     try:
         p = _gt_pool("ton", addr)
         if p:
@@ -280,15 +294,22 @@ def verdict(info: dict) -> tuple[str, list[str]]:
             dangers.append(d.get("name") or "риск")
         elif lvl == "warn":
             warns.append(d.get("name") or "риск")
-    for a in info.get("authorities") or []:
-        (warns if a == "админ" else dangers).append(f"право {a} активно")
-    score = _f(rug.get("score_normalised"))
     liq = _f(((info.get("pair") or {}).get("liquidity") or {}).get("usd"))
+    thin = bool(liq and liq < 5000)
+    if (info.get("verification") or "") == "blacklist":
+        dangers.append("токен в чёрном списке tonapi")
+    for a in info.get("authorities") or []:
+        if a == "админ":
+            (dangers if thin else warns).append(f"право {a} активно")
+        else:
+            dangers.append(f"право {a} активно")
+    score = _f(rug.get("score_normalised"))
     if liq and liq < 5000:
         warns.append(f"тонкая ликвидность ${compact(liq)}")
     if info.get("lp_locked") is not None and info["lp_locked"] < 80:
         warns.append(f"LP заблокирован {info['lp_locked']:.0f}%")
-    if info.get("top10") is not None and info["top10"] > 40:
+    hc = int(info.get("holders") or 0)
+    if info.get("top10") is not None and info["top10"] > (60 if hc < 100 else 40):
         warns.append(f"топ-10 держат {info['top10']:.0f}%")
     if dangers:
         return "bad", dangers + warns
@@ -408,12 +429,28 @@ def _gt(q: str, net: str) -> list:
     return data
 
 
+_SR: dict = {}
+
+
 def search(q: str, limit: int = 8, chain: str = "") -> list:
+    k = ((q or "").strip().lower(), chain)
+    h = _SR.get(k)
+    if h and _t.time() - h[0] < 60:
+        return h[1]
+    rows = _search_uncached(q, limit, chain)
+    if rows:
+        if len(_SR) > 400:
+            _SR.clear()
+        _SR[k] = (_t.time(), rows)
+    return rows
+
+
+def _search_uncached(q: str, limit: int = 8, chain: str = "") -> list:
     q = (q or "").strip()
     if not q:
         return []
     want = "ton" if chain == "ton" else ("solana" if chain == "sol" else "")
-    nets = [want] if want else ["ton", "solana"]
+    nets = ["ton"]
     out = {}
     for net in nets:
         for it in _gt(q, net):
@@ -448,7 +485,7 @@ def search(q: str, limit: int = 8, chain: str = "") -> list:
         rows = list(out.values())
     rows.sort(key=lambda x: (_rank(x, q), -x["liq"]))
     try:
-        _im = {a.get("mint"): a.get("icon") or "" for a in _assets()}
+        _im = {a.get("mint"): a.get("icon") or "" for a in _assets_bg()}
         for x in rows:
             if not x.get("icon"):
                 x["icon"] = _im.get(x["mint"]) or ""
@@ -627,14 +664,39 @@ def trending(limit: int = 5) -> list:
 
 _A = {"at": 0.0, "rows": []}
 _A_TTL = 900
+_A_BUSY = {"on": False}
+
+
+def _assets_safe() -> None:
+    try:
+        _assets_refresh()
+    finally:
+        _A_BUSY["on"] = False
+
+
+def _assets_bg() -> list:
+    """Текущие строки сразу, обновление — в фоне."""
+    rows = _A["rows"]
+    if (not rows or _t.time() - _A["at"] >= _A_TTL) and not _A_BUSY["on"]:
+        _A_BUSY["on"] = True
+        threading.Thread(target=_assets_safe, daemon=True).start()
+    return rows
+
+
+def warm() -> None:
+    _assets_bg()
 
 
 def _assets() -> list:
+    return _assets_refresh()
+
+
+def _assets_refresh() -> list:
     now = _t.time()
     if _A["rows"] and now - _A["at"] < _A_TTL:
         return _A["rows"]
     try:
-        r = requests.get("https://api.ston.fi/v1/assets", timeout=45)
+        r = requests.get("https://api.ston.fi/v1/assets", timeout=12)
         arr = (r.json() or {}).get("asset_list") or []
     except Exception:
         return _A["rows"]

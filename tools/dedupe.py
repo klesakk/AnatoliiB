@@ -1,3 +1,8 @@
+"""Merge duplicate open positions for the same wallet and mint.
+
+Run with PYTHONPATH=. :  PYTHONPATH=. ./.venv/bin/python tools/dedupe.py
+"""
+
 import db
 c = db.connect("data/bot.db")
 before = c.execute("SELECT COUNT(*) FROM positions WHERE status='open'").fetchone()[0]

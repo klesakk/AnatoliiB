@@ -442,13 +442,22 @@ def migrate():
     c.close()
 
 def ensure_client(c, tg_id: int, ref: int | None = None):
-    row = c.execute("SELECT * FROM clients WHERE telegram_id = ?", (tg_id,)).fetchone()
+    q = ("SELECT * FROM clients WHERE telegram_id = ?"
+         " ORDER BY (SELECT COUNT(*) FROM wallets w WHERE w.client_id = clients.id) DESC, id"
+         " LIMIT 1")
+    row = c.execute(q, (tg_id,)).fetchone()
     if row:
         return row
-    c.execute("INSERT INTO clients (email, telegram_id, referred_by) VALUES (?,?,?)",
-          (f"tg{tg_id}@local", tg_id, ref))
-    c.commit()
-    return c.execute("SELECT * FROM clients WHERE telegram_id = ?", (tg_id,)).fetchone()
+    try:
+        c.execute("INSERT INTO clients (email, telegram_id, referred_by) VALUES (?,?,?)",
+                  (f"tg{tg_id}@local", tg_id, ref))
+        c.commit()
+    except Exception:
+        try:
+            c.rollback()
+        except Exception:
+            pass
+    return c.execute(q, (tg_id,)).fetchone()
 
 
 def own(c, tg_id: int, wallet_id: int):
@@ -817,6 +826,8 @@ def token_card(mint: str, info: dict) -> tuple[list[str], str]:
             lines.append(f"• {esc(L(w))}")
     else:
         lines.append(f"{em('cross','❌')} <b>Опасно</b>")
+        for w in warns[:4]:
+            lines.append(f"• {esc(L(w))}")
         for w in warns[:3]:
             lines.append(f"• {esc(L(w))}")
     return lines, TI.chart_url(mint, pair)
@@ -831,7 +842,6 @@ def token_links(mint: str, pair) -> list[list]:
         rows[0].append(Btn("обзор", url=f"https://tonviewer.com/{mint}"))
     else:
         rows[0].append(Btn("обзор", url=f"https://solscan.io/token/{mint}"))
-        rows[0].append(Btn("pump", url=f"https://pump.fun/coin/{mint}"))
     inf = (pair or {}).get("info") or {}
     links = []
     for w in (inf.get("websites") or [])[:2]:
@@ -2363,7 +2373,7 @@ async def cb_search(cb: CallbackQuery, state: FSMContext):
     await render(cb.bot, cb.message.chat.id, cb.from_user.id,
                  f"{em('bolt', '⚡️')} <b>Поиск токенов</b>\n{DIV}\n"
                  "Пришли тикер, название или адрес токена — найду и покажу карту с графиком.\n\n"
-                 "<i>Кошелёк не нужен. Работает и ссылка pump.fun.</i>", kb_cancel())
+                 "<i>Кошелёк не нужен. Работает и ссылка tonviewer.</i>", kb_cancel())
 
 @dp.callback_query(F.data.startswith("del:"))
 async def cb_del(cb: CallbackQuery):
@@ -2385,6 +2395,7 @@ async def cb_del(cb: CallbackQuery):
 
     try:
         await asyncio.to_thread(work)
+        hw_drop(cb.from_user.id)
         note = "кошелёк отвязан"
     except Exception:
         note = "не получилось отвязать"
@@ -2663,6 +2674,7 @@ async def cb_mc_add(cb: CallbackQuery, state: FSMContext):
     if not wid:
         await screen_main(cb.bot, uid, chat_id, "этот кошелёк уже привязан")
         return
+    hw_drop(uid)
     STATE_DATA.setdefault(uid, {})["wid"] = wid
     await screen_main(cb.bot, uid, chat_id, f"{em('check','✅')} добавлен и в Solana")
 
@@ -2708,6 +2720,7 @@ async def st_imp(m: Message, state: FSMContext):
         await screen_main(m.bot, uid, chat_id, "ℹ️ Этот кошелёк уже привязан")
         return
 
+    hw_drop(uid)
     if chain == "ton":
         bal = "TON"
     else:
@@ -2904,7 +2917,7 @@ async def cb_buy_wallet(cb: CallbackQuery, state: FSMContext):
                  f"{em('buy', '🟢')} <b>Покупка</b>\n{DIV}\n"
                  "Пришли адрес токена — соберу карту: цена, объёмы, ликвидность, "
                  "держатели, проверка прав.\n\n"
-                 "<i>Подойдёт и ссылка pump.fun: адрес вытащу сам.</i>", kb_cancel())
+                 "<i>Подойдёт и ссылка tonviewer: адрес вытащу сам.</i>", kb_cancel())
 
 @dp.callback_query(F.data.startswith("tw:"))
 async def cb_transfer_wallet(cb: CallbackQuery, state: FSMContext):
@@ -2917,7 +2930,20 @@ async def cb_transfer_wallet(cb: CallbackQuery, state: FSMContext):
                  "<i>Комиссию сети платит кошелёк-отправитель.</i>", kb_cancel())
 
 # == GUEST ==
+_HW: dict = {}
+_HW_AT: dict = {}
+
+
+def hw_drop(uid: int) -> None:
+    _HW.pop(uid, None)
+    _HW_AT.pop(uid, None)
+
+
 async def has_wallet(uid: int) -> bool:
+    hit = _HW.get(uid)
+    if hit is not None and time.time() - _HW_AT.get(uid, 0) < 20:
+        return hit
+
     def work():
         c = _conn()
         try:
@@ -2925,7 +2951,10 @@ async def has_wallet(uid: int) -> bool:
             return bool(W.list_for(c, cl["id"]))
         finally:
             c.close()
-    return await asyncio.to_thread(work)
+    val = await asyncio.to_thread(work)
+    _HW[uid] = val
+    _HW_AT[uid] = time.time()
+    return val
 
 async def screen_need_wallet(bot: Bot, uid: int, chat_id: int, mode: str = "buy"):
     what = {"buy": "покупки", "sell": "продажи", "transfer": "перевода",
@@ -3116,7 +3145,7 @@ async def st_buy_mint(m: Message, state: FSMContext):
     except ValueError:
         await render(m.bot, chat_id, uid,
                      f"{em('cross', '❌')} <b>Адрес не распознан</b>\n\n"
-                     "Нужен адрес токена (32–44 символа) или ссылка pump.fun.", kb_cancel())
+                     "Нужен адрес TON-токена (48 символов) или ссылка tonviewer.", kb_cancel())
         return
 
     wid = STATE_DATA.get(uid, {}).get("wid")
@@ -6741,6 +6770,7 @@ async def main():
     bot = Bot(TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     logging.getLogger("aiogram.event").setLevel(logging.WARNING)
     await startup_check(bot)
+    asyncio.create_task(asyncio.to_thread(TI.warm))
     asyncio.create_task(monitor(bot))
     asyncio.create_task(engines.snipe_loop(bot, cfg, SLIP))
     asyncio.create_task(engines.dep_loop(bot, cfg, SLIP))

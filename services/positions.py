@@ -47,6 +47,10 @@ def open_rows(conn, wallet_id: int):
 
 
 def merge_open(conn, wallet_id: int, mint: str, add_raw: int, add_spent: int, dec=None):
+    """Add a new buy into the latest open position for the same wallet and mint.
+
+    Returns the merged position id, or None when no open position exists.
+    """
     r = conn.execute(
         "SELECT id, amount_raw, spent_lamports FROM positions"
         " WHERE wallet_id = ? AND mint = ? AND status = 'open'"

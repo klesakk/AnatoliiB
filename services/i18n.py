@@ -2593,3 +2593,28 @@ _EXTRA.update({"диапазон": {"en": "range"}})
 _EXTRA.update({"хороший": {"en": "good", "zh": "好", "es": "bueno", "tr": "iyi"}})
 _EXTRA.update({"пользоваться": {"en": "to use", "zh": "使用", "es": "usar", "tr": "kullanmak"}})
 _EXTRA_PAT = re.compile("|".join(_p for _, _p in _B), re.I)
+
+# --- i18n: гарантия слов ---
+for _w, _tr in (('хороший', {'en': 'good', 'zh': '好', 'es': 'bueno', 'tr': 'iyi'}),
+                ('пользоваться', {'en': 'to use', 'zh': '使用', 'es': 'usar', 'tr': 'kullanmak'})):
+    _d = _EXTRA.setdefault(_w, {})
+    for _k, _v in _tr.items():
+        _d.setdefault(_k, _v)
+    if not any(_w == _b for _b, _ in _B):
+        _B.append((_w, re.compile(re.escape(_w), re.I)))
+_EXTRA_PAT = re.compile("|".join(_p if isinstance(_p, str) else _p.pattern for _, _p in _B), re.I)
+_EXTRA.setdefault("чёрном", {"en": "black", "zh": "黑", "es": "negro", "tr": "kara"})
+if not any("чёрном" == _k for _k, _ in _B):
+    _B.append(("чёрном", re.compile(re.escape("чёрном"), re.I)))
+_EXTRA_PAT = re.compile("|".join(_p if isinstance(_p, str) else _p.pattern for _, _p in _B), re.I)
+
+_EXTRA.setdefault("текущие", {"en": "current", "zh": "当前", "es": "actuales", "tr": "mevcut"})
+if not any("текущие" == _k for _k, _ in _B):
+    _B.append(("текущие", re.compile(re.escape("текущие"), re.I)))
+_EXTRA.setdefault("строки", {"en": "rows", "zh": "行", "es": "filas", "tr": "satırlar"})
+if not any("строки" == _k for _k, _ in _B):
+    _B.append(("строки", re.compile(re.escape("строки"), re.I)))
+_EXTRA.setdefault("фоне", {"en": "background", "zh": "后台", "es": "fondo", "tr": "arka plan"})
+if not any("фоне" == _k for _k, _ in _B):
+    _B.append(("фоне", re.compile(re.escape("фоне"), re.I)))
+_EXTRA_PAT = re.compile("|".join(_p if isinstance(_p, str) else _p.pattern for _, _p in _B), re.I)
