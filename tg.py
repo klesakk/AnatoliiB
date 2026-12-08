@@ -1477,18 +1477,25 @@ async def cb_hist(cb: CallbackQuery):
     lines = [f"{em('hist', '📊')} <b>История</b> · {len(rows)}", DIV]
     if not rows:
         lines.append("<i>закрытых сделок нет</i>")
-    win = loss = 0
+    win = loss = unk = 0
     for r in rows:
         spent = int(r["spent_lamports"] or 0)
-        pnl = (int(r["pnl_lamports"] or 0) / spent * 100) if spent else 0.0
-        if pnl >= 0:
-            win += 1
+        _p = r["pnl_lamports"]
+        if not spent or _p is None or int(_p) == 0:
+            unk += 1
+            _t = "—"
         else:
-            loss += 1
+            _pn = int(_p) / spent * 100
+            if _pn >= 0:
+                win += 1
+            else:
+                loss += 1
+            _t = "%+.1f%%" % _pn
         lines.append(f"#{r['id']} <code>{short(r['mint'], 5)}</code> · "
-                     f"{sol_str(spent / LAMPORTS)} {unit_of(r['ch'] or 'sol')} · <b>{pnl:+.1f}%</b>")
+                     f"{sol_str(spent / LAMPORTS)} {unit_of(r['ch'] or 'sol')} · <b>{_t}</b>")
     if rows:
-        lines += [DIV, f"плюс: <b>{win}</b> · минус: <b>{loss}</b>"]
+        lines += [DIV, f"плюс: <b>{win}</b> · минус: <b>{loss}</b>"
+                  + (f" · без данных: <b>{unk}</b>" if unk else "")]
     await render(cb.bot, cb.message.chat.id, uid, "\n".join(lines),
                  InlineKeyboardMarkup(inline_keyboard=[
                      [Btn("Позиции", "m:pos", "pos", "primary"), Btn("Меню", "m:main", "home", "primary")]]))
