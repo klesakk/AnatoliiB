@@ -168,14 +168,26 @@ def _dex_candles(pool: str, tf: str = "15", limit: int = 80) -> list:
                     row[2] = p
                 row[3] = p
                 row[4] += v
+        if not buckets:
+            return []
+        keys = sorted(buckets)
+        end = keys[-1]
+        start = max(keys[0], end - (limit - 1) * st)
         out = []
-        prev = 0.0
-        for b in sorted(buckets):
-            o, h, l, c, v = buckets[b]
-            if prev:
-                o = prev
-            prev = c
-            out.append({"t": b, "o": o, "h": max(h, o), "l": min(l, o), "c": c, "v": v})
+        prev = float(buckets[keys[0]][0])
+        b = start
+        while b <= end:
+            row = buckets.get(b)
+            if row is None:
+                p0 = prev or 0.0
+                out.append({"t": b, "o": p0, "h": p0, "l": p0, "c": p0, "v": 0.0, "f": 1})
+            else:
+                o, h, l, c, v = row
+                if prev:
+                    o = prev
+                prev = c
+                out.append({"t": b, "o": o, "h": max(h, o), "l": min(l, o), "c": c, "v": v})
+            b += st
         return out
 
     out = _mk(step)
@@ -1579,8 +1591,7 @@ def png(data: list, mint: str, tf: str, meta: dict | None = None, w: int = 1000,
         d = ImageDraw.Draw(img)
         _xlabels(d, real, xs, bot - 15, tf)
     else:
-        real = [c for c in data if not c.get("f")
-                and float(c.get("h") or 0) != float(c.get("l") or 0)] or data
+        real = [c for c in data if float(c.get("h") or 0) > 0] or data
         n = len(real)
         step = (right - left) / max(n, 1)
         off = step / 2
