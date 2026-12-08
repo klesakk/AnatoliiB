@@ -4585,7 +4585,9 @@ async def do_sell(bot: Bot, uid: int, chat_id: int, pct: int, pid: int | None = 
                 _sp = int(pos["spent_lamports"] or 0)
                 if pct >= 100:
                     c.execute("UPDATE positions SET status = 'closed', closed_at = datetime('now'),"
-                              " amount_raw = '0' WHERE id = ? AND status = 'open'", (pid,))
+                              " amount_raw = '0', pnl_lamports = ? - COALESCE(spent_lamports, 0)"
+                              " WHERE id = ? AND status = 'open'",
+                              (int(r.get("out_raw") or 0), pid))
                 else:
                     c.execute("UPDATE positions SET amount_raw = ?, spent_lamports = ? WHERE id = ?",
                               (max(1, _raw * (100 - pct) // 100), max(1, _sp * (100 - pct) // 100), pid))
@@ -6337,9 +6339,10 @@ def _orders_tick():
                     if och == "ton":
                         _r = TT.sell_pct(c, cfg, o["wallet_id"], o["mint"], int(o["pct"] or 100), oslip)
                         if int(o["pct"] or 100) >= 100:
-                            c.execute("UPDATE positions SET status = 'closed', closed_at = datetime('now')"
+                            c.execute("UPDATE positions SET status = 'closed', closed_at = datetime('now'),"
+                                      " amount_raw = '0', pnl_lamports = ? - COALESCE(spent_lamports, 0)"
                                       " WHERE wallet_id = ? AND mint = ? AND status = 'open'",
-                                      (o["wallet_id"], o["mint"]))
+                                      (int(_r.get("out_raw") or 0), o["wallet_id"], o["mint"]))
                             c.commit()
                         sig = "ton:" + (_r.get("hash") or _r["wallet"])
                     else:
