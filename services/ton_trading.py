@@ -1005,11 +1005,13 @@ def is_curve(mint: str) -> bool:
         return hit[1]
     try:
         bonding_data(mint)
-        ok = True
+    except SwapError:
+        _CURVE_C[mint] = (time.time(), False)
+        return False
     except Exception:
-        ok = False
-    _CURVE_C[mint] = (time.time(), ok)
-    return ok
+        return bool(hit and hit[1])
+    _CURVE_C[mint] = (time.time(), True)
+    return True
 
 def quote_sell(mint, amount_raw, slip_bps=SLIP_BPS):
     _u = int(slip_bps or 0)
@@ -1030,7 +1032,14 @@ def sell(conn, cfg, wallet_id, mint, amount_raw, slip_bps=SLIP_BPS):
     row, phrase = _phrase(conn, cfg, wallet_id)
     if int(amount_raw) <= 0:
         raise SwapError("нулевой объём")
-    q = quote_sell(mint, amount_raw, slip_bps)
+    try:
+        q = quote_sell(mint, amount_raw, slip_bps)
+    except Exception as _e:
+        try:
+            bonding_data(mint)
+        except Exception:
+            raise _e
+        return sell_curve(conn, cfg, wallet_id, mint, amount_raw, slip_bps)
     try:
         have = int(ton.balance(row["address"]) * NANO)
     except Exception:
