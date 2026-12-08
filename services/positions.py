@@ -141,10 +141,21 @@ def current_gross(rpc, row) -> float:
 
 
 def current_price_ton(row) -> float:
-    """Маржинальная цена в TON за жетон из кривой: (X/Y) * 10**dec / 1e9."""
+    """Маржинальная цена в TON за жетон: последняя реальная сделка, затем резервы."""
     mint = _get(row, "mint")
     if not mint:
         return 0.0
+    try:
+        _v = TT._venue(mint)
+        if _v == "dex":
+            import services.chart as _ch
+            tr = _ch._dex_trades(TT._raw(mint))
+            if tr:
+                return float(tr[-1][1])
+        elif _v == "pool":
+            return 0.0
+    except Exception:
+        pass
     try:
         if not TT.is_curve(mint):
             return 0.0

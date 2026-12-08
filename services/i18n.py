@@ -671,6 +671,12 @@ _WORDS["tr"].update({"конкурир":"rekabet","чуж":"başkasının","ло
 _EN2RU.update({"describe":"опиши","issue":"проблема","goes":"уходит","moderators":"модераторам","one":"один","tap":"тап","out":"выход","attach":"приложи","about":"по","trade":"сделке","message":"сообщением","stop":"стоп"})
 
 _EXTRA = {
+    "реальный": {"en": "real", "zh": "真实", "es": "real", "tr": "gerçek"},
+    "покупку": {"en": "purchase", "zh": "购买", "es": "compra", "tr": "alım"},
+    "круг": {"en": "round trip", "zh": "往返", "es": "ida y vuelta", "tr": "gidiş dönüş"},
+    "последняя": {"en": "last", "zh": "最后", "es": "última", "tr": "son"},
+    "реальная": {"en": "real", "zh": "真实", "es": "real", "tr": "gerçek"},
+    "налога": {"en": "of tax", "zh": "税", "es": "de impuesto", "tr": "vergi"},
     "торгуется": {"en": "is traded", "zh": "交易", "es": "se cotiza", "tr": "işlem görüyor"},
     "внешнем": {"en": "external", "zh": "外部", "es": "externo", "tr": "harici"},
     "используйте": {"en": "use", "zh": "使用", "es": "use", "tr": "kullanın"},

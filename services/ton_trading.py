@@ -483,10 +483,221 @@ def _bal_retry(addr, mint, tries=3):
             time.sleep(0.7)
 
 
+def _raw(addr: str) -> str:
+    """Raw workchain:hex form of an EQ/UQ address."""
+    try:
+        import base64
+        a0 = (addr or "").strip()
+        if ":" in a0:
+            return a0.lower()
+        b = base64.urlsafe_b64decode(a0 + "=" * (-len(a0) % 4))
+        if len(b) < 34:
+            return ""
+        return "%d:%s" % (b[1], b[2:34].hex())
+    except Exception:
+        return ""
+
+
+_CURVE_MEM: dict = {}
+DEX_BUY = 0xaf750d34
+DEX_MAGIC = 0xf7ecea4c
+DEX_REF = "EQDCcFymkr7vpSKJXMBSLDyojJXTIpjkJ1g-ZjGcIRCQ6gHc"
+DEX_GAS = 50_000_000
+
+
+def _ops_of(mint: str) -> frozenset:
+    """Curve ops seen on the jetton master; empty when unknown or not a curve."""
+    hit = _CURVE_MEM.get(mint)
+    if hit is not None:
+        return hit
+    ops = set()
+    r = _raw(mint)
+    ok = False
+    if r:
+        for _a in range(3):
+            try:
+                resp = requests.get("https://toncenter.com/api/v3/transactions",
+                                    params={"account": r, "limit": 12, "include_msg_body": "true"},
+                                    timeout=8)
+            except Exception:
+                time.sleep(1.0)
+                continue
+            if resp.status_code == 429:
+                time.sleep(1.2 * (_a + 1))
+                continue
+            if resp.status_code != 200:
+                break
+            ok = True
+            for t in (resp.json() or {}).get("transactions") or []:
+                b = ((t.get("in_msg") or {}).get("message_content") or {}).get("body") or ""
+                if not b:
+                    continue
+                try:
+                    import base64
+                    from pytoniq_core import Cell
+                    c = Cell.one_from_boc(base64.b64decode(b + "=" * (-len(b) % 4)))
+                except Exception:
+                    continue
+                s0 = c.begin_parse()
+                if s0.remaining_bits >= 32:
+                    op = s0.load_uint(32)
+                    if op in (DEX_BUY, DEX_SELL, CURVE_BUY, CURVE_SELL):
+                        ops.add(op)
+            break
+    res = frozenset(ops)
+    if ok or not r:
+        if len(_CURVE_MEM) > 2000:
+            _CURVE_MEM.clear()
+        _CURVE_MEM[mint] = res
+    return res
+
+def _is_curve(mint: str, kind: str = "") -> bool:
+    ops = _ops_of(mint)
+    if not ops:
+        return False
+    if kind == "dex":
+        return bool(ops & {DEX_BUY, DEX_SELL})
+    if kind == "pre":
+        return bool(ops & {CURVE_BUY, CURVE_SELL})
+    return True
+
+def buy_dex(conn, cfg, wallet_id, mint, nano, slip_bps=300, quick=False):
+    """Buy on the master-curve DEX (op 0xaf750d34, gas baked into value)."""
+    from pytoniq_core import begin_cell, Address
+    row, phrase = _phrase(conn, cfg, wallet_id)
+    if (row["chain"] or "sol") != "ton":
+        raise SwapError("кошелёк не TON")
+    to = _raw(mint)
+    import services.chart as _ch
+    tr = _ch._dex_trades(to)
+    if not tr:
+        raise SwapError("нет сделок по кривой")
+    price = float(tr[-1][1]) or 0.0
+    if price <= 0:
+        raise SwapError("нет цены")
+    out = int(int(nano) / price)
+    slip = max(100, int(slip_bps or 300))
+    out = max(1, out * (10000 - slip) // 10000)
+    value = int(nano) + DEX_GAS
+    have = int(ton.balance(row["address"]) * NANO)
+    if have < value + 5_000_000:
+        raise SwapError("мало TON: %.4f, нужно %.4f" % (have / NANO, (value + 5_000_000) / NANO))
+    try:
+        base = token_balance(row["address"], mint)
+    except Exception:
+        base = 0
+    qid = int(time.time() * 1000) & 0x7FFFFFFFFFFFFFFF
+    body = (begin_cell().store_uint(DEX_BUY, 32).store_uint(qid, 64)
+            .store_coins(out).store_uint(0, 1)
+            .store_ref(begin_cell().store_uint(DEX_MAGIC, 32)
+                       .store_address(Address(DEX_REF)).end_cell()).end_cell())
+    r = _send(phrase, row["derivation_index"], to, value, body,
+              row["version"] or "", reserve=1_000_000, me=row["address"], have=have)
+    h = r.get("hash") or ""
+    got = 0
+    for _j in range(10):
+        time.sleep(0.4 if _j < 5 else 1.0)
+        try:
+            got = token_balance(row["address"], mint) - base
+        except Exception:
+            got = 0
+        if got > 0:
+            break
+    return {"hash": h, "wallet": row["address"], "filled": got, "out_raw": got}
+
+
+DEX_SELL = 0x68e870fe
+DEX_SELL_GAS = 60_000_000
+
+
+def sell_dex(conn, cfg, wallet_id, mint, amount_raw, slip_bps=300):
+    """Sell on the master-curve DEX (op 0x68e870fe, owner refund in body)."""
+    from pytoniq_core import begin_cell, Address
+    row, phrase = _phrase(conn, cfg, wallet_id)
+    if (row["chain"] or "sol") != "ton":
+        raise SwapError("кошелёк не TON")
+    amt = int(amount_raw)
+    if amt <= 0:
+        raise SwapError("нулевой объём")
+    to = _raw(mint)
+    import services.chart as _ch
+    tr = _ch._dex_trades(to)
+    if not tr:
+        raise SwapError("нет сделок по кривой")
+    price = float(tr[-1][1]) or 0.0
+    if price <= 0:
+        raise SwapError("нет цены")
+    gross = int(amt * price)
+    slip = max(100, int(slip_bps or 300))
+    min_out = max(1, gross * (10000 - slip) // 10000)
+    qid = int(time.time() * 1000) & 0x7FFFFFFFFFFFFFFF
+    body = (begin_cell().store_uint(DEX_SELL, 32).store_uint(qid, 64)
+            .store_coins(amt).store_coins(min_out)
+            .store_address(Address(row["address"])).store_uint(1, 1)
+            .store_ref(begin_cell().store_uint(DEX_MAGIC, 32)
+                       .store_address(Address(DEX_REF)).end_cell()).end_cell())
+    try:
+        have = int(ton.balance(row["address"]) * NANO)
+    except Exception:
+        have = 0
+    before = have
+    r = _send(phrase, row["derivation_index"], to, DEX_SELL_GAS, body,
+              row["version"] or "", reserve=1_000_000, me=row["address"], have=have)
+    h = r.get("hash") or ""
+    got = 0
+    for _j in range(10):
+        time.sleep(0.5 if _j < 5 else 1.2)
+        try:
+            got = int(ton.balance(row["address"]) * NANO) - before
+        except Exception:
+            got = 0
+        if got > 0:
+            break
+    return {"hash": h, "wallet": row["address"], "filled": got, "out_raw": got}
+
+
+_VENUE: dict = {}
+
+
+def _venue(mint: str) -> str:
+    """Где торгуется токен: pool (реальный пул), presale (кривая) или dex."""
+    hit = _VENUE.get(mint)
+    if hit and time.time() - hit[0] < 300:
+        return hit[1]
+    v = ""
+    try:
+        import services.tokeninfo as _ti
+        p = (_ti._fetch_ton(mint) or {}).get("pair") or {}
+        pa = p.get("pairAddress") or ""
+        if pa and _ti._raw(pa) != _ti._raw(mint):
+            v = "pool"
+        elif p.get("dexId") == "presale":
+            v = "presale"
+    except Exception:
+        v = ""
+    if not v:
+        ops = _ops_of(mint)
+        if ops & {DEX_BUY, DEX_SELL}:
+            v = "dex"
+        elif ops:
+            v = "presale"
+    if len(_VENUE) > 500:
+        _VENUE.clear()
+    _VENUE[mint] = (time.time(), v)
+    return v
+
+
 def buy(conn, cfg, wallet_id, mint, nano, slip_bps=SLIP_BPS, quick=False, have_hint=0):
     row, phrase = _phrase(conn, cfg, wallet_id)
     if (row["chain"] or "sol") != "ton":
         raise SwapError("кошелёк не TON")
+    try:
+        if _is_curve(mint, "dex"):
+            return buy_dex(conn, cfg, wallet_id, mint, nano, slip_bps, quick)
+    except SwapError:
+        raise
+    except Exception:
+        pass
     q = quote_buy(mint, nano, slip_bps, quick)
     need = int(q["value"])
     have = int(have_hint) or int(ton.balance(row["address"]) * NANO)
@@ -845,8 +1056,8 @@ def buy_curve(conn, cfg, wallet_id, mint, nano, slip_bps=0, quick=False):
 
 CURVE_SELL = 0xcc1a97af
 CURVE_GET = 0x1d388
-SELL_GAS = 62_000_000
-MIN_SELL_VALUE = 74_000_000
+SELL_GAS = 45_000_000
+MIN_SELL_VALUE = 45_000_000
 
 
 _LITE_LOCK = threading.Lock()
@@ -1058,8 +1269,11 @@ def quote_sell(mint, amount_raw, slip_bps=SLIP_BPS):
 
 
 def sell(conn, cfg, wallet_id, mint, amount_raw, slip_bps=SLIP_BPS):
-    if is_curve(mint):
+    _v0 = _venue(mint)
+    if _v0 == "presale":
         return sell_curve(conn, cfg, wallet_id, mint, amount_raw, slip_bps)
+    if _v0 == "dex":
+        return sell_dex(conn, cfg, wallet_id, mint, amount_raw, slip_bps)
     row, phrase = _phrase(conn, cfg, wallet_id)
     if int(amount_raw) <= 0:
         raise SwapError("нулевой объём")

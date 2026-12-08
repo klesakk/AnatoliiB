@@ -264,7 +264,7 @@ def _fetch_ton(addr: str) -> dict:
                                              "symbol": jm.get("symbol") or ""},
                                "info": {"imageUrl": jm.get("image"), "socials": []}}
             out["pair"]["pairAddress"] = _cv
-            out["pair"]["dexId"] = "curve"
+            out["pair"]["dexId"] = "presale"
     if out.get("pair") and not out["pair"].get("pairAddress"):
         try:
             _pl = _find_pool(addr)
@@ -273,9 +273,29 @@ def _fetch_ton(addr: str) -> dict:
                 out["pair"]["dexId"] = "pool"
         except Exception:
             pass
+    _pa0 = (out.get("pair") or {}).get("pairAddress") or ""
+    if _pa0 and _raw(_pa0) == _raw(addr):
+        out["pair"]["dexId"] = "presale"
     try:
         _pr = _f((out.get("pair") or {}).get("priceUsd"))
-        if not _pr and (out.get("pair") or {}).get("pairAddress"):
+        _pdx = (out.get("pair") or {}).get("dexId")
+        if _pdx == "presale" and (out.get("pair") or {}).get("pairAddress"):
+            try:
+                import services.chart as _ch9
+                import services.ton_trading as _tt9
+                _bd9 = _tt9.bonding_data(addr)
+                _x9, _y9 = int(_bd9[1]), int(_bd9[3])
+                if _x9 > 0 and _y9 > 0:
+                    _pn9 = _x9 / _y9
+                    out["pair"]["priceNative"] = repr(_pn9)
+                    _u9 = float(_ch9._tonusd() or 0)
+                    if _u9:
+                        out["pair"]["priceUsd"] = repr(_pn9 * _u9)
+                        _pr = _pn9 * _u9
+            except Exception:
+                pass
+        _is_cv = _pdx == "curve"
+        if (not _pr or _is_cv) and (out.get("pair") or {}).get("pairAddress"):
             import services.chart as _ch
             _tr = _ch._dex_trades(out["pair"]["pairAddress"])
             if not _tr:

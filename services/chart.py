@@ -99,17 +99,24 @@ def _is_master(addr: str) -> bool:
 def _dex_trades(pool: str) -> list:
     """Buys on a master-curve token: (ts, TON per token, TON amount), oldest first."""
     hit = _DT.get(pool)
-    if hit and time.time() - hit[0] < 90:
+    if hit and time.time() - hit[0] < (90 if hit[1] else 12):
         return hit[1]
     trades = []
-    for pg in range(6):
-        try:
-            r = requests.get("https://toncenter.com/api/v3/transactions",
-                             params={"account": pool, "limit": 100, "offset": pg * 100,
-                                     "include_msg_body": "true"}, timeout=12)
-        except Exception:
+    for pg in range(3):
+        r = None
+        for _a in range(2):
+            try:
+                r = requests.get("https://toncenter.com/api/v3/transactions",
+                                 params={"account": pool, "limit": 100, "offset": pg * 100,
+                                         "include_msg_body": "true"}, timeout=12)
+            except Exception:
+                time.sleep(0.8)
+                continue
+            if r.status_code == 429:
+                time.sleep(0.5 * (_a + 1))
+                continue
             break
-        if r.status_code != 200:
+        if r is None or r.status_code != 200:
             break
         txs = (r.json() or {}).get("transactions") or []
         for tx in txs:
@@ -128,7 +135,7 @@ def _dex_trades(pool: str) -> list:
             if jout > 0:
                 if vin > 50_000_000:
                     trades.append((ts, (vin - 50_000_000) / jout, vin / 1e9))
-        if len(txs) < 100:
+        if len(trades) >= 60 or len(txs) < 100:
             break
         time.sleep(0.4)
     trades.sort()
@@ -482,6 +489,11 @@ def candles(pool: str, tf: str = "15", limit: int = 80, net: str = "solana",
         _ttl = 120 if len(hit[1]) >= 20 else 45
         if time.time() - hit[0] < _ttl:
             return hit[1]
+    if net == "ton":
+        _g0 = _gt_ohlcv(pool, tf, limit)
+        if _g0:
+            _CACHE[key] = (time.time(), _g0)
+            return _g0
     if net == "ton" and _is_master(pool):
         data = _dex_candles(pool, tf, limit)
         if data:
