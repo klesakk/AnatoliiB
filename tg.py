@@ -1364,7 +1364,7 @@ async def screen_positions(bot: Bot, uid: int, chat_id: int, page: int = 0):
         def one(p):
             spent = (p["spent_lamports"] or 0) / LAMPORTS
             hit = _PNLC.get(p["id"])
-            if hit and time.time() - hit[0] < 120:
+            if hit and time.time() - hit[0] < 30:
                 return spent, hit[1], hit[2]
             try:
                 cur_ton = float(Pos.current_price_ton(p) or 0)

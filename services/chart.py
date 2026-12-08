@@ -776,29 +776,13 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
         _pts = [(x0 + _i * _st, _y(_v)) for _i, _v in enumerate(_vals)]
         _ov = Image.new("RGBA", (w, h), (0, 0, 0, 0))
         _od = ImageDraw.Draw(_ov)
-        if _cndl:
-            _nb2 = len(_cbars)
-            _st2 = (x1 - x0) / max(_nb2, 1)
-            _bw2 = max(3.0, min(_st2 * 0.7, 22))
-            for _i2, (_oo, _hh, _ll, _cc) in enumerate(_cbars):
-                _cx2 = x0 + _i2 * _st2 + _st2 / 2
-                _col2 = acc if _cc >= _oo else (231, 76, 60)
-                _od.line([(_cx2, _y(_hh)), (_cx2, _y(_ll))], fill=_col2 + (190,), width=2)
-                _t3 = _y(max(_oo, _cc))
-                _b3 = _y(min(_oo, _cc))
-                _od.rounded_rectangle([_cx2 - _bw2 / 2, _t3, _cx2 + _bw2 / 2,
-                                       _t3 + max(_b3 - _t3, 2.5)],
-                                      radius=min(3.0, _bw2 / 2), fill=_col2 + (235,))
-            img = Image.alpha_composite(img.convert("RGBA"), _ov).convert("RGB")
-            d = ImageDraw.Draw(img)
-        else:
-            _od.polygon(_pts + [(_pts[-1][0], y1), (_pts[0][0], y1)], fill=acc + (46,))
-            _od.line(_pts, fill=acc + (66,), width=12, joint="curve")
-            img = Image.alpha_composite(img.convert("RGBA"), _ov).convert("RGB")
-            d = ImageDraw.Draw(img)
-            d.line(_pts, fill=acc, width=4, joint="curve")
-            for _p2 in _pts[-2:]:
-                d.ellipse([_p2[0] - 4, _p2[1] - 4, _p2[0] + 4, _p2[1] + 4], fill=acc)
+        _od.polygon(_pts + [(_pts[-1][0], y1), (_pts[0][0], y1)], fill=acc + (46,))
+        _od.line(_pts, fill=acc + (66,), width=12, joint="curve")
+        img = Image.alpha_composite(img.convert("RGBA"), _ov).convert("RGB")
+        d = ImageDraw.Draw(img)
+        d.line(_pts, fill=acc, width=4, joint="curve")
+        for _p2 in _pts[-2:]:
+            d.ellipse([_p2[0] - 4, _p2[1] - 4, _p2[0] + 4, _p2[1] + 4], fill=acc)
         if _a > 0:
             _ey = _y(_a)
             for gx in range(x0, x1, 16):
@@ -813,8 +797,7 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
             t2 = d.textlength(l2, font=_f(17, True))
             d.rounded_rectangle([x1 - t2 - 22, _py - 14, x1 - 6, _py + 14], radius=6, fill=acc)
             d.text((x1 - t2 - 16, _py - 11), l2, font=_f(17, True), fill=(8, 11, 16))
-        if not _cndl:
-            d.text((x0 + 12, y0 + 12), "мало данных · свечи собираются", font=_f(16), fill=soft)
+        d.text((x0 + 12, y0 + 12), "мало данных · свечи собираются", font=_f(16), fill=soft)
         d.line([x0, y1, x1, y1], fill="#1b2230")
     else:
         d.text((w / 2, 380), "нет данных по свечам", font=_f(24), fill=soft, anchor="mm")
@@ -1224,23 +1207,9 @@ def pos_png(pnl_pct: float, spent: float, tokens: float, unit: str, sym: str, si
             for gy in range(y0, y1 + 1, 36):
                 for gx in range(x0, x1, 18):
                     od.line([gx, gy, gx + 8, gy], fill=(255, 255, 255, 18), width=1)
-            if _cndl:
-                _nb = len(_bars)
-                _st = (x1 - x0) / max(_nb, 1)
-                _bw = max(3.0, min(_st * 0.7, 26))
-                for _i, (_o, _h, _l, _c) in enumerate(_bars):
-                    _cx = x0 + _i * _st + _st / 2
-                    _col = acc if _c >= _o else (231, 76, 60)
-                    od.line([(_cx, _y(_h)), (_cx, _y(_l))], fill=_col + (190,), width=2)
-                    _t2 = _y(max(_o, _c))
-                    _b2 = _y(min(_o, _c))
-                    od.rounded_rectangle([_cx - _bw / 2, _t2, _cx + _bw / 2,
-                                          _t2 + max(_b2 - _t2, 2.5)],
-                                         radius=min(3.0, _bw / 2), fill=_col + (235,))
-            else:
-                od.polygon(pts + [(x1, y1), (x0, y1)], fill=acc + (52,))
-                od.line(pts, fill=acc + (70,), width=14, joint="curve")
-                od.line(pts, fill=acc + (255,), width=6, joint="curve")
+            od.polygon(pts + [(x1, y1), (x0, y1)], fill=acc + (52,))
+            od.line(pts, fill=acc + (70,), width=14, joint="curve")
+            od.line(pts, fill=acc + (255,), width=6, joint="curve")
             _ey = 0
             if entry_px > 0:
                 if lo <= entry_px <= hi:
