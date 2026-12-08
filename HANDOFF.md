@@ -32,3 +32,12 @@
 Новые русские слова — в `_EXTRA` как `{ru, en, zh, es, tr}`; докстринги и комментарии в `services/` — по-английски.
 Отладка графиков — `CHART_DBG=1`, лог `/tmp/chart_dbg.log`.
 Не трогать без нужды: страницы позиций, «К позициям», сердце, base_bal PnL, защиту второй позиции, копии, снайпы, продажи, переводы, сигналы, ордера, кошельки.
+
+## Внешний DEX (TON Fun) — блокер покупки и графиков
+- Токены вроде EQDAwdVQf46HXrsm9K1ARCIsOOD6q9fEArHE3SX1hL2gSHa_ не на ston.fi и не на кривой.
+- Роутер: EQDAGOcZvdd0mlYwf1ImrbEK53aF9uVjT6lHLxUQZB_2geEG, служебный: 0:275342cfc2e27fdc94691962b5c206726b3ebf760817e68c68afc66c5bc9b5c5.
+- Покупка: на роутер, op 0x00000000, упакованное тело (первый код 6f979ef5), сумма в value.
+- ston.fi на этих контрактах: 1999 Failed to get pool data.
+- get_bonding_data: exit 11. presale_of: пусто (нет сделок в событиях).
+- dexscreener и geckoterminal токен не индексируют.
+- Найти пул: /v2/jettons/{mint}/holders, брать owner с is_wallet=false.
