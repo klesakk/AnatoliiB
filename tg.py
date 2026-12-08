@@ -4322,7 +4322,7 @@ async def cb_buy_go(cb: CallbackQuery, state: FSMContext):
                 except Exception:
                     _b0 = 0
                 try:
-                    r = TT.buy(c, cfg, wid, mint, lamports, slip, quick=True)
+                    r = TT.buy(c, cfg, wid, mint, lamports, slip)
                 except Exception:
                     c.execute("DELETE FROM positions WHERE id = ? AND status = 'pending'", (_pid,))
                     c.commit()
