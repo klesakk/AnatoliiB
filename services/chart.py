@@ -797,7 +797,7 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
             t2 = d.textlength(l2, font=_f(17, True))
             d.rounded_rectangle([x1 - t2 - 22, _py - 14, x1 - 6, _py + 14], radius=6, fill=acc)
             d.text((x1 - t2 - 16, _py - 11), l2, font=_f(17, True), fill=(8, 11, 16))
-        d.text((x0 + 12, y0 + 12), "мало данных · свечи собираются", font=_f(16), fill=soft)
+        d.text((x0 + 12, y1 - 26), "мало данных · свечи собираются", font=_f(16), fill=soft)
         d.line([x0, y1, x1, y1], fill="#1b2230")
     else:
         d.text((w / 2, 380), "нет данных по свечам", font=_f(24), fill=soft, anchor="mm")
@@ -1237,7 +1237,8 @@ def pos_png(pnl_pct: float, spent: float, tokens: float, unit: str, sym: str, si
             if price_px > 0:
                 py = int(max(y0 + 24, min(y1 - 24, _y(price_px))))
                 if _ey and abs(py - _ey) < 36:
-                    py = int(min(y1 - 24, _ey + 38))
+                    py = _ey - 38 if price_px >= entry_px else _ey + 38
+                    py = int(max(y0 + 24, min(y1 - 24, py)))
                 lab = _px(price_px)
                 tw2 = d.textlength(lab, font=_f(16, True))
                 d.rounded_rectangle([x1 - tw2 - 18, py - 13, x1 + 8, py + 13], radius=6, fill=acc)
