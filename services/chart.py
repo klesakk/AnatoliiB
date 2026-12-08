@@ -1183,8 +1183,13 @@ def pos_png(pnl_pct: float, spent: float, tokens: float, unit: str, sym: str, si
                 _t2 = _k / (_n - 1)
                 vals.append(_s + (_e - _s) * _t2
                             + _m.sin(_t2 * _m.pi * _fr) * _m.sin(_t2 * _m.pi) * _amp)
-        if _b > 0 and vals:
-            vals[-1] = _b
+        if _b > 0:
+            if not vals:
+                vals = [(_a or _b), _b]
+            elif abs(vals[-1] - _b) > _b * 0.0005:
+                vals.append(_b)
+            else:
+                vals[-1] = _b
         if len(vals) > 2:
             lo = min(min(vals), _a or min(vals))
             hi = max(max(vals), _b or max(vals))
