@@ -1373,6 +1373,14 @@ async def screen_positions(bot: Bot, uid: int, chat_id: int, page: int = 0):
                         cur_ton = float(TI.snapshot(p["mint"]).get("price") or 0) / _usd
                     except Exception:
                         cur_ton = 0.0
+                if not cur_ton:
+                    try:
+                        _a2 = float(p["amount_raw"] or 0) / (10 ** int(p["token_decimals"] or 9))
+                        _g2 = float(Pos.current_gross(None, p) or 0)
+                        if _g2 > 0 and _a2 > 0:
+                            cur_ton = _g2 / _a2
+                    except Exception:
+                        cur_ton = 0.0
                 ent = float(p["entry_price"] or 0)
                 if not ent:
                     ent = Pos.entry_price(p["spent_lamports"], p["amount_raw"],
