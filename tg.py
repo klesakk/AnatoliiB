@@ -4876,6 +4876,11 @@ async def pos_metrics(uid: int, pid: int, tf: str = "15"):
     _e_ton0 = (spent / tok) if tok else 0.0
     if _pv <= 0 and worth > 0 and tok and gross > 0:
         _pv = worth / tok
+    if _pv <= 0:
+        try:
+            _pv = float(_pt0 or ((px / usd) if (usd and px) else 0.0) or 0.0)
+        except Exception:
+            _pv = 0.0
     if _e_ton0 > 0 and _pv > 0:
         pnl = (_pv / _e_ton0 - 1.0) * 100.0
     _pc = _PNLC.get(pid)
