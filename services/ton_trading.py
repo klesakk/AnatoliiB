@@ -661,17 +661,424 @@ def sell_dex(conn, cfg, wallet_id, mint, amount_raw, slip_bps=300):
 _VENUE: dict = {}
 
 
+DEDUST_FACTORY = "EQBfBWT7X2BHg9tXAxzhz2aKiNTU1tpt5NsiK0uSDW_YAJ67"
+DEDUST_VAULT_TON = "0:A62E788FB042F86DF044EB1205E0FC7695C227A164B65895B834F1EB29DE570B"
+DEDUST_ROUTER = "0:DAE153A74D894BBC32748198CD626E4F5DF4A69AD2FA56CE80FC2644B5708D20"
+OP_VAULT_NATIVE = 0xEA06185D
+OP_VAULT_JETTON = 0xe3a0d482
+DD_GAS = 90_000_000
+_DD_POOL: dict = {}
+_DD_VAULT: dict = {}
+
+
+def run_get_args(addr: str, method: str, args: list, tries: int = 2):
+    """run_get with get-method arguments (liteserver, tonapi cannot do it)."""
+    from pytoniq_core import Address as PAddr
+    last = None
+    for _i in range(tries):
+        loop, cli = _lite()
+        try:
+            r = asyncio.run_coroutine_threadsafe(
+                cli.run_get_method(PAddr(addr), method, args), loop).result(20)
+            if isinstance(r, tuple):
+                r = r[-1] if not isinstance(r[0], int) else r[1]
+            return list(r or [])
+        except Exception as e:
+            last = e
+            _lite_reset()
+    raise SwapError("liteserver: %s" % last)
+
+
+def _dd_asset(mint: str):
+    """Asset slice for get-methods: 0 native / 1 jetton + workchain + hash."""
+    from pytoniq_core import begin_cell, Address
+    if not mint:
+        return begin_cell().store_uint(0, 4).end_cell()
+    a = Address(mint)
+    return (begin_cell().store_uint(1, 2).store_int(a.wc, 8)
+            .store_bytes(getattr(a, "hash_part", None) or a.hash).end_cell())
+
+
+def _dd_addr(stack) -> str:
+    for it in stack or []:
+        try:
+            return ton.addr_friendly(str(_dd_obj(it)))
+        except Exception:
+            continue
+    return ""
+
+
+def _dd_live(pool: str) -> bool:
+    try:
+        r = _nums(run_get_args(pool, "get_reserves", []))
+    except Exception:
+        return False
+    return len(r) >= 2 and r[0] > 0 and r[1] > 0
+
+
+def dedust_pool(mint: str) -> str:
+    """Pool for TON/mint: dexscreener first, factory as reserve, reserves must be live."""
+    hit = _DD_POOL.get(mint)
+    if hit and time.time() - hit[0] < 300:
+        return hit[1]
+    out = ""
+    for _i in range(3):
+        try:
+            r = requests.get("https://api.dexscreener.com/latest/dex/tokens/%s" % mint,
+                             timeout=10)
+            if r.status_code == 429:
+                time.sleep(0.7 * (_i + 1))
+                continue
+            for x in (r.json() or {}).get("pairs") or []:
+                if (x.get("dexId") or "") != "dedust" or not x.get("pairAddress"):
+                    continue
+                out = x["pairAddress"]
+                break
+            break
+        except Exception:
+            time.sleep(0.5 * (_i + 1))
+    if not out:
+        try:
+            out = _dd_addr(run_get_args(DEDUST_FACTORY, "get_pool_address",
+                                        [0, _dd_asset(""), _dd_asset(mint)]))
+        except Exception:
+            out = ""
+    if out and not _dd_live(out):
+        out = ""
+    if len(_DD_POOL) > 500:
+        _DD_POOL.clear()
+    _DD_POOL[mint] = (time.time(), out)
+    return out
+
+
+def _dd_jetton_vault(mint: str) -> str:
+    hit = _DD_VAULT.get(mint)
+    if hit and time.time() - hit[0] < 900:
+        return hit[1]
+    out = ""
+    try:
+        out = _dd_addr(run_get_args(DEDUST_FACTORY, "get_vault_address", [_dd_asset(mint)]))
+    except Exception:
+        out = ""
+    if not out:
+        pool = dedust_pool(mint)
+        if pool:
+            try:
+                r = requests.get("https://toncenter.com/api/v3/transactions",
+                                 params={"account": pool, "limit": 40}, timeout=20)
+                cnt = {}
+                for t in (r.json() or {}).get("transactions") or []:
+                    src = ((t.get("in_msg") or {}).get("source") or "").upper()
+                    if not src or src == DEDUST_ROUTER.upper():
+                        continue
+                    cnt[src] = cnt.get(src, 0) + 1
+                if cnt:
+                    best = sorted(cnt.items(), key=lambda x: -x[1])[0][0]
+                    out = ton.addr_friendly(best)
+            except Exception:
+                out = ""
+    if len(_DD_VAULT) > 300:
+        _DD_VAULT.clear()
+    _DD_VAULT[mint] = (time.time(), out)
+    return out
+
+
+def _dd_obj(it):
+    """Stack item as a parseable object: .value is sometimes the string '<none>'."""
+    v = getattr(it, "value", it)
+    if isinstance(v, (int, str)) or v is None:
+        return it
+    return v
+
+
+def _dd_side(it) -> int:
+    v = _dd_obj(it)
+    try:
+        return v.load_uint(4) if hasattr(v, "load_uint") else v.begin_parse().load_uint(4)
+    except Exception:
+        return -1
+
+
+def _dd_reserves(pool: str):
+    """(ton, jetton) reserves; the TON side is detected, not assumed."""
+    st = run_get_args(pool, "get_assets", [])
+    sides = [_dd_side(it) for it in st]
+    r = _nums(run_get_args(pool, "get_reserves", []))
+    if len(r) < 2 or sorted(sides) != [0, 1]:
+        raise SwapError("dedust: резервы не читаются (%s / %s)" % (sides, len(r)))
+    return (r[0], r[1]) if sides[0] == 0 else (r[1], r[0])
+
+
+_DD_DEC: dict = {}
+
+
+def _dd_dec(mint: str) -> int:
+    """Jetton decimals, 9 when unknown."""
+    if not mint:
+        return 9
+    hit = _DD_DEC.get(mint)
+    if hit and time.time() - hit[0] < 3600:
+        return hit[1]
+    d = 9
+    try:
+        d = int(token_meta(mint).get("decimals") or 9)
+    except Exception:
+        d = 9
+    if not 0 <= d <= 18:
+        d = 9
+    _DD_DEC[mint] = (time.time(), d)
+    return d
+
+
+def _dd_fee(pool: str) -> int:
+    """Trade fee in basis points from the pool, 25 by default."""
+    try:
+        f = _nums(run_get_args(pool, "get_trade_fee", []))
+        if len(f) >= 2 and int(f[1]) > 0:
+            return max(0, min(999, int(f[0]) * 10000 // int(f[1])))
+    except Exception:
+        pass
+    return 25
+
+
+def _dd_quote(pool: str, mint: str, in_mint: str, amount: int) -> int:
+    """Output in raw pool units from reserves; V2 has no estimate getter."""
+    rt, rj = _dd_reserves(pool)
+    if rt <= 0 or rj <= 0:
+        raise SwapError("dedust: пустые резервы")
+    keep = 10000 - _dd_fee(pool)
+    r_t = rt
+    r_j = rj
+    amt = int(amount)
+    if in_mint:
+        return int(r_t * amt * keep // (r_j * 10000 + amt * keep))
+    return int(r_j * amt * keep // (r_t * 10000 + amt * keep))
+
+
+def _dd_op(im) -> int:
+    v = (im or {}).get("op_code")
+    if v is None:
+        return -1
+    try:
+        return int(v, 16) if isinstance(v, str) else int(v)
+    except Exception:
+        return -1
+
+
+def _dd_in(addr: str, t0: int) -> int:
+    """Incoming TON after t0, excluding excess refunds and bounces."""
+    try:
+        r = ton._get("/v2/blockchain/accounts/%s/transactions" % addr,
+                     {"limit": 20}, 2, 0) or {}
+    except Exception:
+        return 0
+    total = 0
+    for t in (r.get("transactions") or []):
+        if int(t.get("utime") or 0) < t0:
+            continue
+        im = t.get("in_msg") or {}
+        if not (im.get("source") or {}).get("address"):
+            continue
+        if _dd_op(im) in (0xD53276DB, 0xFFFFFFFF, -1):
+            continue
+        total += int(im.get("value") or 0)
+    return total
+
+
+def _dd_excess(addr: str, t0: int) -> int:
+    """Excess refunds after t0 (they are not sale income)."""
+    try:
+        r = ton._get("/v2/blockchain/accounts/%s/transactions" % addr,
+                     {"limit": 20}, 2, 0) or {}
+    except Exception:
+        return 0
+    total = 0
+    for t in (r.get("transactions") or []):
+        if int(t.get("utime") or 0) < t0:
+            continue
+        im = t.get("in_msg") or {}
+        if _dd_op(im) == 0xD53276DB:
+            total += int(im.get("value") or 0)
+    return total
+
+
+def _dd_paid(addr: str, t0: int) -> int:
+    """TON actually paid out by a swap after t0 (payout ops only)."""
+    try:
+        r = ton._get("/v2/blockchain/accounts/%s/transactions" % addr,
+                     {"limit": 20}, 2, 0) or {}
+    except Exception:
+        return 0
+    total = 0
+    for t in (r.get("transactions") or []):
+        if int(t.get("utime") or 0) < t0:
+            continue
+        im = t.get("in_msg") or {}
+        if _dd_op(im) in (0xD53276DB, 0xFFFFFFFF, -1):
+            continue
+        total += int(im.get("value") or 0)
+    return total
+
+
+def _dd_params():
+    from pytoniq_core import begin_cell
+    cb = begin_cell().store_uint(0x2E1CFA82, 32).end_cell()
+    return (begin_cell().store_uint(int(time.time()) + 600, 32)
+            .store_address(None).store_address(None)
+            .store_maybe_ref(None).store_maybe_ref(None).end_cell())
+
+
+def buy_dedust(conn, cfg, wallet_id, mint, nano, slip_bps=300, quick=False):
+    """Buy on DeDust through the router (op 0xea06185d)."""
+    from pytoniq_core import begin_cell, Address
+    row, phrase = _phrase(conn, cfg, wallet_id)
+    if (row["chain"] or "sol") != "ton":
+        raise SwapError("кошелёк не TON")
+    pool = dedust_pool(mint)
+    if not pool:
+        raise SwapError("нет пула dedust")
+    nano = int(nano)
+    slip = max(2500 if nano < 50_000_000 else 500, int(slip_bps or 300))
+    out = _dd_quote(pool, mint, "", nano)
+    limit = max(1, out * (10000 - slip) // 10000)
+    value = nano + DD_GAS
+    have = int(ton.balance(row["address"]) * NANO)
+    if have < value + 5_000_000:
+        raise SwapError("мало TON: %.4f, нужно %.4f"
+                        % (have / NANO, (value + 5_000_000) / NANO))
+    try:
+        base = token_balance(row["address"], mint)
+    except Exception:
+        base = 0
+    qid = int(time.time() * 1000) & 0x7FFFFFFFFFFFFFFF
+    body = (begin_cell().store_uint(OP_VAULT_NATIVE, 32).store_uint(qid, 64)
+            .store_coins(nano).store_address(Address(pool)).store_uint(0, 1)
+            .store_coins(limit).store_maybe_ref(None)
+            .store_ref(_dd_params()).end_cell())
+    r = _send(phrase, row["derivation_index"], ton.addr_friendly(DEDUST_ROUTER),
+              value, body, row["version"] or "", reserve=1_000_000,
+              me=row["address"], have=have)
+    h = r.get("hash") or ""
+    if quick:
+        return {"hash": h, "wallet": row["address"], "filled": 0, "out_raw": out}
+    got = 0
+    for _j in range(10):
+        time.sleep(0.4 if _j < 5 else 1.0)
+        try:
+            got = token_balance(row["address"], mint) - base
+        except Exception:
+            got = 0
+        if got > 0:
+            break
+    if got <= 0:
+        st = _msg_ok(h) if h else None
+        raise SwapError("жетоны не пришли, TON вернулся рефандом"
+                        if st == "fail" else "жетоны не пришли")
+    return {"hash": h, "wallet": row["address"], "filled": got, "out_raw": got}
+
+
+def sell_dedust(conn, cfg, wallet_id, mint, amount_raw, slip_bps=300):
+    """Sell on DeDust: jetton transfer to the jetton vault with swap payload."""
+    from pytoniq_core import begin_cell, Address
+    row, phrase = _phrase(conn, cfg, wallet_id)
+    if (row["chain"] or "sol") != "ton":
+        raise SwapError("кошелёк не TON")
+    amt = int(amount_raw)
+    if amt <= 0:
+        raise SwapError("нулевой объём")
+    pool = dedust_pool(mint)
+    if not pool:
+        raise SwapError("нет пула dedust")
+    jv = _dd_jetton_vault(mint)
+    if not jv:
+        raise SwapError("нет вольта для жетона")
+    have_tk = token_balance(row["address"], mint)
+    if have_tk <= 0:
+        raise SwapError("на кошельке нет этого токена")
+    amt = min(amt, have_tk)
+    slip = max(200, int(slip_bps or 300))
+    out = _dd_quote(pool, mint, mint, amt)
+    min_out = max(1, out * (10000 - slip) // 10000)
+    payload = (begin_cell().store_uint(OP_VAULT_JETTON, 32)
+               .store_address(Address(pool)).store_uint(0, 1)
+               .store_coins(min_out).store_maybe_ref(None)
+               .store_ref(_dd_params()).end_cell())
+    jw = jetton_wallet(row["address"], mint)
+    body = _transfer(jv, amt, row["address"], DD_GAS, payload)
+    try:
+        have = int(ton.balance(row["address"]) * NANO)
+    except Exception:
+        have = 0
+    before = have - (DD_GAS + 50_000_000)
+    r = _send(phrase, row["derivation_index"], jw, DD_GAS + 50_000_000, body,
+              row["version"] or "", reserve=1_000_000,
+              me=row["address"], have=have)
+    h = r.get("hash") or ""
+    filled = 0
+    t0 = int(time.time()) - 1
+    for _j in range(14):
+        time.sleep(0.7 if _j < 7 else 1.2)
+        try:
+            cur = int(ton.balance(row["address"]) * NANO)
+        except Exception:
+            continue
+        filled = _dd_paid(row["address"], t0)
+        if filled <= 0 and cur > have + 1_000_000:
+            filled = cur - before
+        if filled > 0:
+            break
+    if filled <= 0:
+        raise SwapError("TON не пришёл от продажи dedust")
+    return {"hash": h, "wallet": row["address"], "filled": filled,
+            "out_raw": filled}
+
+
+def _dd_pair(mint: str) -> str:
+    """Any dedust pair for the mint, even if reserves are unreadable."""
+    try:
+        r = requests.get("https://api.dexscreener.com/latest/dex/tokens/%s" % mint,
+                         timeout=10)
+        for x in (r.json() or {}).get("pairs") or []:
+            if (x.get("dexId") or "") == "dedust" and x.get("pairAddress"):
+                return x["pairAddress"]
+    except Exception:
+        pass
+    return ""
+
+
 def _venue(mint: str) -> str:
     """Where the token trades: pool, presale curve or external dex."""
     hit = _VENUE.get(mint)
     if hit and time.time() - hit[0] < 300:
         return hit[1]
+    try:
+        if dedust_pool(mint):
+            if len(_VENUE) > 500:
+                _VENUE.clear()
+            _VENUE[mint] = (time.time(), "dedust")
+            return "dedust"
+    except Exception:
+        pass
+    try:
+        if _dd_pair(mint):
+            if len(_VENUE) > 500:
+                _VENUE.clear()
+            _VENUE[mint] = (time.time(), "omni")
+            return "omni"
+    except Exception:
+        pass
     v = ""
     ops = _ops_of(mint)
     if ops & {DEX_BUY, DEX_SELL}:
         v = "dex"
     elif ops:
         v = "presale"
+    else:
+        try:
+            if dedust_pool(mint):
+                v = "dedust"
+        except Exception:
+            v = ""
     if len(_VENUE) > 500:
         _VENUE.clear()
     _VENUE[mint] = (time.time(), v)
@@ -689,6 +1096,12 @@ def buy(conn, cfg, wallet_id, mint, nano, slip_bps=SLIP_BPS, quick=False, have_h
         raise
     except Exception:
         pass
+    if _venue(mint) == "dedust":
+        try:
+            return buy_dedust(conn, cfg, wallet_id, mint, nano, slip_bps, quick)
+        except SwapError as _dd:
+            if "нет пула" not in str(_dd):
+                raise
     try:
         q = quote_buy(mint, nano, slip_bps, quick)
     except SwapError as _e:
@@ -887,6 +1300,56 @@ def buy_omni(conn, cfg, wallet_id, mint, nano, slip_bps=300):
         hashes.append(_send(phrase, row["derivation_index"], m["to"], int(m["value"]),
                             payload, row["version"] or "", reserve=1_000_000))
     return {"hash": hashes[0] if hashes else "", "wallet": row["address"]}
+
+
+def sell_omni(conn, cfg, wallet_id, mint, amount_raw, slip_bps=300):
+    """Sell through the Omniston aggregator: jetton in, TON out."""
+    import asyncio
+    from pytoniq_core import Cell
+    import services.omniston as OM
+
+    row, phrase = _phrase(conn, cfg, wallet_id)
+    if (row["chain"] or "sol") != "ton":
+        raise SwapError("кошелёк не TON")
+    amt = int(amount_raw)
+    if amt <= 0:
+        raise SwapError("нулевой объём")
+    have_tk = token_balance(row["address"], mint)
+    if have_tk <= 0:
+        raise SwapError("на кошельке нет этого токена")
+    amt = min(amt, have_tk)
+    msgs = asyncio.run(OM.build_swap(mint, amt, row["address"],
+                                     max(300, int(slip_bps or 300)), timeout=6.0,
+                                     invert=True))
+    total = sum(int(m["value"]) for m in msgs)
+    have = int(ton.balance(row["address"]) * NANO)
+    if have < total + 5_000_000:
+        raise SwapError("мало TON: %.4f, нужно %.4f"
+                        % (have / NANO, (total + 5_000_000) / NANO))
+    before = have - total
+    hashes = []
+    for m in msgs:
+        payload = Cell.one_from_boc(bytes.fromhex(m["payload"]))
+        hashes.append(_send(phrase, row["derivation_index"], m["to"], int(m["value"]),
+                            payload, row["version"] or "", reserve=1_000_000))
+    h = hashes[0] if hashes else ""
+    filled = 0
+    t0 = int(time.time()) - 1
+    for _j in range(14):
+        time.sleep(0.7 if _j < 7 else 1.2)
+        try:
+            cur = int(ton.balance(row["address"]) * NANO)
+        except Exception:
+            continue
+        filled = _dd_paid(row["address"], t0)
+        if filled <= 0 and cur > have + 1_000_000:
+            filled = cur - before
+        if filled > 0:
+            break
+    if filled <= 0:
+        raise SwapError("TON не пришёл от продажи dedust")
+    return {"hash": h, "wallet": row["address"], "filled": filled,
+            "out_raw": filled}
 
 
 CURVE_BUY = 0xcc1a97ae
@@ -1291,12 +1754,27 @@ def sell(conn, cfg, wallet_id, mint, amount_raw, slip_bps=SLIP_BPS):
         return sell_curve(conn, cfg, wallet_id, mint, amount_raw, slip_bps)
     if _v0 == "dex":
         return sell_dex(conn, cfg, wallet_id, mint, amount_raw, slip_bps)
+    if _v0 == "dedust":
+        return sell_dedust(conn, cfg, wallet_id, mint, amount_raw, slip_bps)
+    if _v0 == "omni":
+        return sell_omni(conn, cfg, wallet_id, mint, amount_raw, slip_bps)
     row, phrase = _phrase(conn, cfg, wallet_id)
     if int(amount_raw) <= 0:
         raise SwapError("нулевой объём")
     try:
         q = quote_sell(mint, amount_raw, slip_bps)
     except Exception as _e:
+        try:
+            if dedust_pool(mint):
+                return sell_dedust(conn, cfg, wallet_id, mint, amount_raw, slip_bps)
+        except SwapError:
+            raise
+        except Exception:
+            pass
+        try:
+            return sell_omni(conn, cfg, wallet_id, mint, amount_raw, slip_bps)
+        except Exception:
+            pass
         try:
             bonding_data(mint)
         except Exception:

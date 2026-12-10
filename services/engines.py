@@ -21,8 +21,16 @@ NATIVE_TON = "EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c"
 
 def _save_json(path: str, data: dict) -> None:
     os.makedirs("data", exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=1)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+    try:
+        os.chmod(path, 0o664)
+    except Exception:
+        pass
 
 
 def _load(path: str) -> dict:
@@ -82,17 +90,20 @@ def _max_pos(c, client_id: int) -> int:
 _RECENT: dict = {}
 
 
-def _recently_bought(mint: str, ttl: float = 180.0) -> bool:
+def _recent_key(uid, mint: str) -> str:
+    return "%s:%s" % (uid, mint) if uid else mint
+
+
+def _recently_bought(mint: str, ttl: float = 180.0, uid=None) -> bool:
     now = time.time()
-    if len(_RECENT) > 500:
-        for _k in [k for k, v in _RECENT.items() if v < now - ttl]:
-            _RECENT.pop(_k, None)
-    t = _RECENT.get(mint)
+    for _k in [k for k, v in _RECENT.items() if v < now - ttl]:
+        _RECENT.pop(_k, None)
+    t = _RECENT.get(_recent_key(uid, mint))
     return bool(t and now - t < ttl)
 
 
-def _mark_bought(mint: str) -> None:
-    _RECENT[mint] = time.time()
+def _mark_bought(mint: str, uid=None) -> None:
+    _RECENT[_recent_key(uid, mint)] = time.time()
 
 
 DIVS = "━━━━━━━━━━━━"
@@ -211,8 +222,9 @@ async def _buy_ton(bot, cfg, uid: int, mint: str, nano: int, tag: str,
             amt = min(int(nano), _max_pos(c, cl["id"]))
             if amt <= 0:
                 return None
-            if _recently_bought(mint):
+            if _recently_bought(mint, uid=uid):
                 return ("dup",)
+            _mark_bought(mint, uid=uid)
             _mark_bought(mint)
             try:
                 bal = _bal_cached(w["id"], w["address"])
@@ -235,6 +247,8 @@ async def _buy_ton(bot, cfg, uid: int, mint: str, nano: int, tag: str,
             print("buy", _vn or "?", mint[:10], amt, flush=True)
             if _vn == "presale" or (_vn == "" and dex == "stonks-pump"):
                 r = TT.buy_curve(c, cfg, w["id"], mint, amt, slip, quick=True)
+            elif _vn == "dedust":
+                r = TT.buy_dedust(c, cfg, w["id"], mint, amt, slip, quick=True)
             else:
                 omni = False
                 for _try in range(3):
@@ -977,7 +991,7 @@ async def copy_loop(bot, cfg, slip: int):
                         print("copy skip amt", amt, flush=True)
                         continue
                     for mint in mints[:3]:
-                        if _recently_bought(mint):
+                        if _recently_bought(mint, uid=uid):
                             continue
                         if await asyncio.to_thread(_has_open, cfg, uid, mint):
                             continue

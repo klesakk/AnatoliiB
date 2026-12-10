@@ -33,12 +33,13 @@ async def _rpc(ws, mid: int, method: str, params: dict):
 
 
 async def build_swap(mint: str, nano: int, wallet: str,
-                     slip_pips: int = 1500, timeout: float = 8.0) -> list:
+                     slip_pips: int = 1500, timeout: float = 8.0,
+                     invert: bool = False) -> list:
     async with aiohttp.ClientSession() as s:
         async with s.ws_connect(WS, heartbeat=20) as ws:
             sub = await _rpc(ws, 1, QUOTE, {
-                "input_asset": NATIVE,
-                "output_asset": _asset(mint),
+                "input_asset": _asset(mint) if invert else NATIVE,
+                "output_asset": NATIVE if invert else _asset(mint),
                 "input_units": str(int(nano)),
                 "settlement_params": [{"swap": {"max_price_slippage_pips": slip_pips}}],
             })
