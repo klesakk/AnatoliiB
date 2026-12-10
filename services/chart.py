@@ -936,6 +936,9 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
         _cndl = len(_cbars) >= 12
         hi = max(_vals)
         lo = min(_vals)
+        if _a > 0:
+            hi = max(hi, _a)
+            lo = min(lo, _a)
         if hi - lo <= (hi or 1.0) * 0.0012:
             _p = (hi or 1.0) * 0.0022
             hi += _p
@@ -1379,8 +1382,8 @@ def pos_png(pnl_pct: float, spent: float, tokens: float, unit: str, sym: str, si
             else:
                 vals[-1] = _b
         if len(vals) > 2:
-            lo = min(min(vals), _a or min(vals))
-            hi = max(max(vals), _b or max(vals))
+            lo = min(min(vals), _a or min(vals), _b or min(vals))
+            hi = max(max(vals), _a or max(vals), _b or max(vals))
             if hi - lo <= (hi or 1.0) * 0.0012:
                 _mid = ((hi + lo) / 2.0) or (hi or 1.0)
                 _p = _mid * 0.0022
