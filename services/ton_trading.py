@@ -578,7 +578,7 @@ def buy_dex(conn, cfg, wallet_id, mint, nano, slip_bps=300, quick=False):
     if price <= 0:
         raise SwapError("нет цены")
     out = int(int(nano) / price)
-    slip = max(100, int(slip_bps or 300))
+    slip = max(2500 if int(nano) < 50_000_000 else 300, int(slip_bps or 300))
     out = max(1, out * (10000 - slip) // 10000)
     value = int(nano) + DEX_GAS
     have = int(ton.balance(row["address"]) * NANO)
@@ -689,7 +689,33 @@ def buy(conn, cfg, wallet_id, mint, nano, slip_bps=SLIP_BPS, quick=False, have_h
         raise
     except Exception:
         pass
-    q = quote_buy(mint, nano, slip_bps, quick)
+    try:
+        q = quote_buy(mint, nano, slip_bps, quick)
+    except SwapError as _e:
+        _t = str(_e)
+        if "внешнем DEX" in _t or "занят" in _t or "нет маршрута" in _t:
+            _b0 = 0
+            try:
+                _b0 = token_balance(row["address"], mint)
+            except Exception:
+                _b0 = 0
+            try:
+                _r = buy_omni(conn, cfg, wallet_id, mint, nano, slip_bps)
+            except Exception:
+                raise SwapError("нет маршрута: ston.fi и агрегатор не дали цену")
+            _h = _r.get("hash") or ""
+            _got = 0
+            for _ in range(10):
+                time.sleep(0.6)
+                try:
+                    _got = token_balance(row["address"], mint) - _b0
+                except Exception:
+                    _got = 0
+                if _got > 0:
+                    break
+            return {"hash": _h, "wallet": row["address"],
+                    "filled": _got, "out_raw": _got, "omni": True}
+        raise
     need = int(q["value"])
     have = int(have_hint) or int(ton.balance(row["address"]) * NANO)
     if have < need + 1_000_000:
@@ -982,7 +1008,7 @@ def buy_curve(conn, cfg, wallet_id, mint, nano, slip_bps=0, quick=False):
         x, y = int(d[1]), int(d[3])
         if x > 0 and y > 0:
             gross = y * int(nano) // (x + int(nano))
-            slip = max(150, int(slip_bps or 0))
+            slip = max(2500 if int(nano) < 50_000_000 else 1000, int(slip_bps or 0))
             min_out = max(1, gross * (10000 - slip) // 10000)
     except Exception:
         pass
@@ -1135,7 +1161,7 @@ def quote_sell_curve(mint: str, nano: int, slip_bps: int = 200) -> dict:
     virt_ton, virt_jettons, tax, full_q = d[1], d[3], d[5], d[4]
     if virt_ton <= 0 or virt_jettons <= 0:
         raise SwapError("пустые резервы кривой")
-    tax_bps = int(tax) * 10
+    tax_bps = int(tax)
     if not 0 <= tax_bps < 10000:
         raise SwapError("sellTax вне диапазона: %d" % tax_bps)
     gross = virt_ton * nano // (virt_jettons + nano)

@@ -671,6 +671,43 @@ _WORDS["tr"].update({"конкурир":"rekabet","чуж":"başkasının","ло
 _EN2RU.update({"describe":"опиши","issue":"проблема","goes":"уходит","moderators":"модераторам","one":"один","tap":"тап","out":"выход","attach":"приложи","about":"по","trade":"сделке","message":"сообщением","stop":"стоп"})
 
 _EXTRA = {
+    "агрегатор": {"en": "aggregator", "zh": "聚合器", "es": "agregador", "tr": "toplayici"},
+    "дали": {"en": "gave", "zh": "给了", "es": "dieron", "tr": "verdi"},
+
+    "занят": {"en": "busy", "zh": "忙", "es": "ocupado", "tr": "mesgul"},
+
+    "платит": {"en": "pays", "zh": "支付", "es": "paga", "tr": "oder"},
+    "большая": {"en": "most of", "zh": "大部分", "es": "la mayor", "tr": "buyuk"},
+    "сдачей": {"en": "as change", "zh": "作为找零", "es": "como cambio", "tr": "para ustu"},
+    "реально": {"en": "actually", "zh": "实际", "es": "realmente", "tr": "gercekte"},
+    "невыгоден": {"en": "is not worth it", "zh": "不划算", "es": "no conviene", "tr": "dezavantajli"},
+    "комиссия": {"en": "fee", "zh": "手续费", "es": "comision", "tr": "komisyon"},
+    "съест": {"en": "will eat", "zh": "吃掉", "es": "se comera", "tr": "yer"},
+    "почти": {"en": "almost", "zh": "几乎", "es": "casi", "tr": "neredeyse"},
+    "всё": {"en": "everything", "zh": "全部", "es": "todo", "tr": "hersey"},
+    "нормально": {"en": "normal", "zh": "正常", "es": "normal", "tr": "normal"},
+    "растёт": {"en": "grows", "zh": "涨", "es": "sube", "tr": "yukselir"},
+
+    "чёрн": {"en": "black", "zh": "黑", "es": "negro", "tr": "kara"},
+
+    "кнопка": {"en": "button", "zh": "按钮", "es": "boton", "tr": "dugme"},
+    "устарела": {"en": "is stale", "zh": "已过期", "es": "esta obsoleta", "tr": "eskidi"},
+    "сохранилось": {"en": "saved", "zh": "已保存", "es": "se guardo", "tr": "kaydedildi"},
+    "обновился": {"en": "refreshed", "zh": "已刷新", "es": "se actualizo", "tr": "yenilendi"},
+
+    "вход": {"en": "entry", "zh": "入场", "es": "entrada", "tr": "giris"},
+    "выход": {"en": "exit", "zh": "出场", "es": "salida", "tr": "cikis"},
+    "входа": {"en": "entries", "zh": "入场数", "es": "entradas", "tr": "giris"},
+    "самом": {"en": "the very", "zh": "最", "es": "el mismisimo", "tr": "en"},
+    "старте": {"en": "start", "zh": "开始", "es": "inicio", "tr": "baslangic"},
+    "пока": {"en": "while", "zh": "当", "es": "mientras", "tr": "surece"},
+    "вертикаль": {"en": "vertical", "zh": "竖线", "es": "vertical", "tr": "dikey"},
+
+    "налогом": {"en": "with an exit tax", "zh": "有出场税", "es": "con impuesto de salida", "tr": "cikis vergili"},
+    "отсекаются": {"en": "are filtered out", "zh": "被过滤掉", "es": "se descartan", "tr": "filtrelenir"},
+    "контракты": {"en": "contracts", "zh": "合约", "es": "contratos", "tr": "kontratlar"},
+    "побора": {"en": "levy", "zh": "抽成", "es": "tasa", "tr": "kesinti"},
+
     "коротким": {"en": "short", "zh": "短", "es": "corto", "tr": "kısa"},
     "кэшем": {"en": "cache", "zh": "缓存", "es": "caché", "tr": "önbellek"},
     "реальный": {"en": "real", "zh": "真实", "es": "real", "tr": "gerçek"},

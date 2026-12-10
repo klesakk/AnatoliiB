@@ -189,7 +189,7 @@ def _hit_text(tag: str, mint: str, amt: int, info: dict, sig: str,
         out.append("<i>свежий пул, следи за ценой</i>")
     out.append(DIVS)
     if tag in ("снайп", "деплойер"):
-        out.append("<i>кривая берёт 0.1 TON на вход · налог 10% на выход</i>")
+        out.append("<i>газ сети: 0.05 TON на вход, 0.06 на выход</i>")
     if sig:
         out.append(f'<a href="https://tonviewer.com/message/{sig}">транзакция</a>')
     return "\n".join(out)
@@ -225,12 +225,15 @@ async def _buy_ton(bot, cfg, uid: int, mint: str, nano: int, tag: str,
             except Exception as e:
                 return ("limit", str(e)[:90])
             slip = 1000 if liq and liq < 1000 else 500
+            if amt < 50_000_000:
+                slip = max(slip, 2500)
             try:
                 base = TT.token_balance(w["address"], mint)
             except Exception:
                 base = 0
-            if dex == "stonks-pump":
-                print("buy curve", mint[:10], amt, flush=True)
+            _vn = TT._venue(mint)
+            print("buy", _vn or "?", mint[:10], amt, flush=True)
+            if _vn == "presale" or (_vn == "" and dex == "stonks-pump"):
                 r = TT.buy_curve(c, cfg, w["id"], mint, amt, slip, quick=True)
             else:
                 omni = False
@@ -241,6 +244,9 @@ async def _buy_ton(bot, cfg, uid: int, mint: str, nano: int, tag: str,
                     except Exception as e:
                         msg = str(e)
                         if "1010" in msg:
+                            omni = True
+                            break
+                        if "внешнем DEX" in msg or "занят" in msg:
                             omni = True
                             break
                         if "1015" in msg and amt > 3_000_000:
@@ -625,7 +631,14 @@ async def snipe_loop(bot, cfg, slip: int):
     while True:
         try:
             data = await asyncio.to_thread(_load, SNIPE)
-            active = {int(k): v for k, v in data.items() if v.get("on")}
+            active = {}
+            for _k, _v in (data or {}).items():
+                try:
+                    _kk = int(_k)
+                except Exception:
+                    continue
+                if isinstance(_v, dict) and _v.get("on"):
+                    active[_kk] = _v
             try:
                 _dd = await asyncio.to_thread(_load, DEP) or {}
             except Exception:
@@ -645,10 +658,13 @@ async def snipe_loop(bot, cfg, slip: int):
                         "mode": _u0.get("mode") or "fix",
                         "pct": int(_u0.get("pct") or 5),
                         "max_open": int(_u0.get("max_open") or 0),
-                        "max_tax": int(_u0.get("max_tax") or 0),
+                        "max_tax": int(_u0.get("max_tax", 100)),
                         "max_age": int(_u0.get("max_age") or 1800)}
+            print("snipe: active", len(active), "users")
             if active:
                 _pools = await _new_pools()
+                print("snipe: pools", len(_pools), "users", len(active),
+                      "first", _pools[0]["mint"][:8] if _pools else "-")
                 _have = {p["mint"] for p in _pools}
                 _n0 = time.time()
                 for _hm, _exp in list(HOT.items()):
@@ -673,9 +689,10 @@ async def snipe_loop(bot, cfg, slip: int):
                     _tax = 0
                     try:
                         _bd = await asyncio.to_thread(TT.bonding_data, mint)
-                        _tax = int(_bd[5]) * 10
-                    except Exception:
+                        _tax = int(_bd[5])
+                    except Exception as _e:
                         _dx = (p.get("dex") or "")
+                        print("snipe skip bd", mint[:8], _dx, str(_e)[:50])
                         if _dx != "hot" and "ston" not in _dx:
                             continue
                     try:
@@ -683,20 +700,29 @@ async def snipe_loop(bot, cfg, slip: int):
                         pair = info.get("pair") or {}
                         liq = float((pair.get("liquidity") or {}).get("usd") or 0) or p["liq"]
                         if pair:
-                            kind, _ = TI.verdict(info)
+                            kind, _wl = TI.verdict(info)
                             if kind == "bad":
-                                continue
+                                _bl = [x for x in _wl
+                                       if "чёрн" in x or "honeypot" in x.lower()]
+                                if _bl:
+                                    print("snipe skip verdict", mint[:8], _bl[0])
+                                    continue
                         if _recently_bought(mint):
+                            print("snipe skip recent", mint[:8])
                             continue
                         jobs = []
                         for uid, u in active.items():
                             if liq and liq < int(u.get("min_liq", 300)):
+                                print("snipe skip liq", mint[:8], int(liq),
+                                      "<", int(u.get("min_liq", 300)))
                                 continue
                             _mt = int(u.get("max_tax", 0))
-                            if _mt > 0 and _tax > _mt:
+                            if _tax > _mt:
+                                print("snipe skip tax", mint[:8], _tax, ">", _mt)
                                 continue
                             _ho, _oc = await asyncio.to_thread(_gates, cfg, uid, mint)
                             if _ho:
+                                print("snipe skip open", mint[:8])
                                 continue
                             _cap = int(u.get("max_open") or 0)
                             if _cap and _oc >= _cap:
@@ -705,15 +731,24 @@ async def snipe_loop(bot, cfg, slip: int):
                             _v = (int(u.get("amount") or 10_000_000) if _m == "fix"
                                   else max(1, int(u.get("pct", 5))))
                             _amt = await asyncio.to_thread(_size_from, cfg, uid, _m, _v)
-                            if _amt < 500_000_000:
+                            if _amt < 5_000_000:
+                                print("snipe skip amt", mint[:8], _amt)
                                 continue
                             _dep = HOTD.get(mint) or ""
                             jobs.append(_guarded(bot, cfg, uid, mint, _amt,
                                                  "деплойер" if _dep else "снайп",
                                                  liq, p.get("dex", ""), _dep, _tax))
                         if jobs:
+                            print("snipe buy", mint[:8], len(jobs))
                             bought.add(mint)
-                            await asyncio.gather(*jobs, return_exceptions=True)
+                            if len(bought) > 3000:
+                                bought.clear()
+                            _res = await asyncio.gather(*jobs, return_exceptions=True)
+                            for _x in _res:
+                                if isinstance(_x, Exception):
+                                    print("snipe buy ERR", mint[:8], type(_x).__name__, str(_x)[:90])
+                            if all(isinstance(_x, Exception) for _x in _res):
+                                bought.discard(mint)
                     except Exception as e:
                         print("snipe item:", e)
         except Exception as e:

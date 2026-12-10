@@ -692,10 +692,20 @@ def _load_json(path: str) -> dict:
     except Exception:
         return {}
 
-def _save_json(path: str, data: dict):
-    os.makedirs("data", exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=1)
+def _save_json(path: str, data: dict) -> None:
+    os.makedirs(os.path.dirname(path) or "data", exist_ok=True)
+    tmp = path + ".tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, path)
+    except OSError:
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=1)
+    try:
+        os.chmod(path, 0o664)
+    except Exception:
+        pass
 
 def snipe_cfg(uid: int) -> dict:
     d = _load_json(SNIPE_PATH).get(str(uid)) or {}
@@ -703,7 +713,7 @@ def snipe_cfg(uid: int) -> dict:
             "amount": int(d.get("amount", 500_000_000)),
             "mode": d.get("mode") or "fix", "pct": int(d.get("pct", 5)),
             "max_open": int(d.get("max_open", 0)),
-            "max_tax": int(d.get("max_tax", 500))}
+            "max_tax": int(d.get("max_tax", 100))}
 
 
 def snipe_deps(uid: int) -> list[dict]:
@@ -1713,8 +1723,15 @@ async def screen_snipe(bot: Bot, uid: int, chat_id: int, note: str = ""):
             "<b>Что не проверяется</b>\n"
             "<i>соцсети, держатели, история деплойера. Всё считается по публичным данным, "
             "быстрый вход не отменяет риска.</i>\n"
-            f"{DIV}\n{em('bolt','⚡️')} <b>Комиссии кривой — не наши</b>\n<i>Налога нет — контракт берёт только газ: 0.05 TON на покупку и 0.06 TON на продажу. </i>\n<i>По деньгам круг стоит около 0.11 TON: чтобы выйти в ноль, на входе 0.5 TON нужен рост 22%, на 1 TON — 11%, на 2 TON — 5.5%.</i>\n{DIV}\nстатус: <b>{'включено' if c['on'] else 'выключено'}</b>\n"
+            f"{DIV}\n{em('bolt','⚡️')} <b>Комиссии кривой — не наши</b>\n"
+            "<i>Токены с налогом на выход отсекаются фильтром — берём только контракты без побора.</i>\n"
+            "<i>Газ платит сеть, не мы: 0.05 TON за покупку и 0.06 TON за продажу. Большая часть возвращается сдачей, реально списываются копейки.</i>\n"
+            "<i>Вход 0.005 TON невыгоден — комиссия съест почти всё. Нормально от 0.5 TON и выше.</i>\n"
+            + ("<i>0.005 бери только на самом старте, пока токен растёт.</i>\n"
+               if c["mode"] == "fix" and c["amount"] < 50_000_000 else "")
+            + f"{DIV}\nстатус: <b>{'включено' if c['on'] else 'выключено'}</b>\n"
             f"фильтр ликвидности: <b>≥ ${c['min_liq']}</b>\n"
+            f"налог на выход: <b>{'без налога' if c['max_tax'] == 0 else ('любой' if c['max_tax'] < 0 else '≤ ' + str(c['max_tax'] // 100) + '%')}</b>\n"
             f"сумма входа: <b>{_sz}</b>\n"
             f"деплойеры: <b>{len(_don)} из {len(deps)}</b>")
     rows = [[Btn("Выключить" if c["on"] else "Включить",
@@ -1723,6 +1740,9 @@ async def screen_snipe(bot: Bot, uid: int, chat_id: int, note: str = ""):
             [Btn("≥ $300", "snipe:liq:300", "coin"),
              Btn("≥ $1K", "snipe:liq:1000", "coin"),
              Btn("≥ $3K", "snipe:liq:3000", "coin")],
+            [Btn("налог ≤ 1%", "snipe:tax:100", "bolt", "success" if c["max_tax"] == 100 else "primary"),
+             Btn("≤ 5%", "snipe:tax:500", "bolt", "success" if c["max_tax"] == 500 else "primary"),
+             Btn("любой", "snipe:tax:-1", "bolt", "success" if c["max_tax"] < 0 else "primary")],
             [Btn("TON", "snipe:m:fix", "coin",
                  "success" if c["mode"] == "fix" else "primary"),
              Btn("% баланса", "snipe:m:pct", "coin",
@@ -1730,9 +1750,9 @@ async def screen_snipe(bot: Bot, uid: int, chat_id: int, note: str = ""):
     if c["mode"] == "pct":
         rows.append([Btn(f"{p}%", f"snipe:pct:{p}", "coin") for p in (2, 5, 10)])
     else:
-        rows.append([Btn("0.5", "snipe:amt:500000000", "coin"),
-                     Btn("1", "snipe:amt:1000000000", "coin"),
-                     Btn("2", "snipe:amt:2000000000", "coin")])
+        rows.append([Btn("0.005", "snipe:amt:5000000", "coin"),
+                     Btn("0.01", "snipe:amt:10000000", "coin"),
+                     Btn("0.05", "snipe:amt:50000000", "coin")])
     rows.append([Btn("Свой %" if c["mode"] == "pct" else "Своя сумма",
                      "snipe:x", "set", "primary")])
     for _i, _d in enumerate(deps):
@@ -1783,28 +1803,48 @@ async def st_dep(m: Message, state: FSMContext):
 @dp.callback_query(F.data.startswith("snipe:d:t:"))
 async def cb_dep_tog(cb: CallbackQuery):
     uid = cb.from_user.id
-    _i = int(cb.data.split(":")[3])
-    await cb.answer()
+    try:
+        _i = int(cb.data.split(":")[3])
+    except (IndexError, ValueError):
+        await cb.answer("кнопка устарела")
+        return
+    note = "список обновился"
     data = _load_json(DEP_PATH)
-    lst = [x for x in (data.get(str(uid)) or []) if isinstance(x, dict)]
+    lst = [x for x in (data.get(str(uid)) or [])
+           if isinstance(x, dict) and (x.get("a") or "").strip()]
     if 0 <= _i < len(lst):
         lst[_i]["on"] = 0 if lst[_i].get("on", 1) else 1
+        note = "включён" if lst[_i]["on"] else "выключен"
         data[str(uid)] = lst
-        _save_json(DEP_PATH, data)
+        try:
+            _save_json(DEP_PATH, data)
+        except Exception as e:
+            note = "не сохранилось: %s" % str(e)[:40]
+    await cb.answer(note)
     await screen_snipe(cb.bot, uid, cb.message.chat.id)
 
 
 @dp.callback_query(F.data.startswith("snipe:d:x:"))
 async def cb_dep_del(cb: CallbackQuery):
     uid = cb.from_user.id
-    _i = int(cb.data.split(":")[3])
-    await cb.answer()
+    try:
+        _i = int(cb.data.split(":")[3])
+    except (IndexError, ValueError):
+        await cb.answer("кнопка устарела")
+        return
+    note = "список обновился"
     data = _load_json(DEP_PATH)
-    lst = [x for x in (data.get(str(uid)) or []) if isinstance(x, dict)]
+    lst = [x for x in (data.get(str(uid)) or [])
+           if isinstance(x, dict) and (x.get("a") or "").strip()]
     if 0 <= _i < len(lst):
-        lst.pop(_i)
+        _a = lst.pop(_i)
+        note = "удалён %s" % short(_a.get("a") or "", 6)
         data[str(uid)] = lst
-        _save_json(DEP_PATH, data)
+        try:
+            _save_json(DEP_PATH, data)
+        except Exception as e:
+            note = "не сохранилось: %s" % str(e)[:40]
+    await cb.answer(note)
     await screen_snipe(cb.bot, uid, cb.message.chat.id)
 
 
@@ -1836,7 +1876,7 @@ async def cb_snipe_custom(cb: CallbackQuery, state: FSMContext):
     _pc = snipe_cfg(cb.from_user.id)["mode"] == "pct"
     await state.set_state(S.snipe_amt)
     _h = ("Сколько процентов от свободного баланса тратить на один снайп? От 1 до 100."
-          if _pc else "Сколько TON тратить на один снайп? От 0.5 до 10.")
+          if _pc else "Сколько TON тратить на один снайп? От 0.005 до 10.")
     await render(cb.bot, cb.message.chat.id, cb.from_user.id,
                  f"{em('set','⚙️')} <b>{'Свой процент' if _pc else 'Своя сумма входа'}</b>\n{DIV}\n"
                  f"{_h}\n<i>Держи в рамках лимита на сделку.</i>", kb_cancel())
@@ -1869,9 +1909,9 @@ async def st_snipe_amt(m: Message, state: FSMContext):
         await state.clear()
         await screen_snipe(m.bot, uid, chat_id, f"{em('check','✅')} процент входа: {int(val)}%")
         return
-    if not 0.5 <= val <= 10:
+    if not 0.005 <= val <= 10:
         await render(m.bot, chat_id, uid,
-                     f"{em('cross','❌')} Допустимо от 0.5 до 10 TON.", kb_cancel())
+                     f"{em('cross','❌')} Допустимо от 0.005 до 10 TON.", kb_cancel())
         return
     data = _load_json(SNIPE_PATH)
     data[str(uid)] = {**snipe_cfg(uid), "amount": int(val * LAMPORTS), "mode": "fix"}

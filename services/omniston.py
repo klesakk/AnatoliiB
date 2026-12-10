@@ -57,8 +57,7 @@ async def build_swap(mint: str, nano: int, wallet: str,
                 if p.get("subscription") is not None and str(p.get("subscription")) != str(sub):
                     continue
                 r = p.get("result") or msg.get("result") or {}
-                q = ((r.get("quote_updated") or {}).get("quote")
-                     or r.get("quote") or {})
+                q = (r.get("quote_updated") or r.get("quote") or {})
                 if not q:
                     continue
                 if q.get("swap"):
@@ -87,8 +86,8 @@ async def build_swap(mint: str, nano: int, wallet: str,
             out = []
             for m in ((res or {}).get("messages") or []):
                 pl = _pick(m, ("payload", "body"))
-                to = _pick(m, ("address", "target_address", "target", "destination"))
-                val = _pick(m, ("amount", "value", "ton_amount"))
+                to = _pick(m, ("target_address", "address", "target", "destination"))
+                val = _pick(m, ("send_amount", "amount", "value", "ton_amount"))
                 if not (pl and to):
                     continue
                 out.append({"to": to, "value": int(val or 0), "payload": pl})
