@@ -760,26 +760,31 @@ def _dd_jetton_vault(mint: str) -> str:
         out = _dd_addr(run_get_args(DEDUST_FACTORY, "get_vault_address", [_dd_asset(mint)]))
     except Exception:
         out = ""
-    if not out:
+    for _a in range(2):
+        if out:
+            break
         pool = dedust_pool(mint)
-        if pool:
-            try:
-                r = requests.get("https://toncenter.com/api/v3/transactions",
-                                 params={"account": pool, "limit": 40}, timeout=20)
-                cnt = {}
-                for t in (r.json() or {}).get("transactions") or []:
-                    src = ((t.get("in_msg") or {}).get("source") or "").upper()
-                    if not src or src == DEDUST_ROUTER.upper():
-                        continue
-                    cnt[src] = cnt.get(src, 0) + 1
-                if cnt:
-                    best = sorted(cnt.items(), key=lambda x: -x[1])[0][0]
-                    out = ton.addr_friendly(best)
-            except Exception:
-                out = ""
+        if not pool:
+            time.sleep(0.4)
+            continue
+        try:
+            r = requests.get("https://toncenter.com/api/v3/transactions",
+                             params={"account": pool, "limit": 60}, timeout=20)
+            cnt = {}
+            for t in (r.json() or {}).get("transactions") or []:
+                src = ((t.get("in_msg") or {}).get("source") or "").upper()
+                if not src or src == DEDUST_ROUTER.upper():
+                    continue
+                cnt[src] = cnt.get(src, 0) + 1
+            if cnt:
+                best = sorted(cnt.items(), key=lambda x: -x[1])[0][0]
+                out = ton.addr_friendly(best)
+        except Exception:
+            out = ""
+        time.sleep(0.4)
     if len(_DD_VAULT) > 300:
         _DD_VAULT.clear()
-    _DD_VAULT[mint] = (time.time(), out)
+    _DD_VAULT[mint] = (time.time() if out else time.time() - 840, out)
     return out
 
 
@@ -1755,7 +1760,12 @@ def sell(conn, cfg, wallet_id, mint, amount_raw, slip_bps=SLIP_BPS):
     if _v0 == "dex":
         return sell_dex(conn, cfg, wallet_id, mint, amount_raw, slip_bps)
     if _v0 == "dedust":
-        return sell_dedust(conn, cfg, wallet_id, mint, amount_raw, slip_bps)
+        try:
+            return sell_dedust(conn, cfg, wallet_id, mint, amount_raw, slip_bps)
+        except SwapError as _ve:
+            if "вольта" not in str(_ve):
+                raise
+            return sell_omni(conn, cfg, wallet_id, mint, amount_raw, slip_bps)
     if _v0 == "omni":
         return sell_omni(conn, cfg, wallet_id, mint, amount_raw, slip_bps)
     row, phrase = _phrase(conn, cfg, wallet_id)

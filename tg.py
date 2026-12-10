@@ -4952,19 +4952,23 @@ async def pos_metrics(uid: int, pid: int, tf: str = "15"):
     if worth <= 0:
         worth = spent
     pnl = ((gross - spent) / spent * 100) if (spent and gross > 0) else 0.0
-    _e_ton0 = (spent / tok) if tok else 0.0
-    if _pv <= 0 and worth > 0 and tok and gross > 0:
-        _pv = worth / tok
+    _ss = int(pos["spent_start"] or 0) / LAMPORTS
+    _as = int(pos["amount_start"] or 0) / (10 ** dec)
+    _e_ton0 = (_ss / _as) if (_ss > 0 and _as > 0) else ((spent / tok) if tok else 0.0)
     if _pv <= 0:
         try:
             _pv = float(_pt0 or ((px / usd) if (usd and px) else 0.0) or 0.0)
         except Exception:
             _pv = 0.0
+    if _pv <= 0 and worth > 0 and tok and gross > 0:
+        _pv = worth / tok
     if _e_ton0 > 0 and _pv > 0:
         pnl = (_pv / _e_ton0 - 1.0) * 100.0
     _pc = _PNLC.get(pid)
-    if _pc and time.time() - _pc[0] < 120 and _pv > 0:
+    if _pc and time.time() - _pc[0] < 120 and _pv <= 0:
         pnl = _pc[2]
+    if _pv > 0:
+        _pxt = _pv
     if _pv > 0 and _e_ton0 > 0:
         if len(_PNLC) > 500:
             _PNLC.clear()
@@ -5110,13 +5114,21 @@ def pos_caption(m) -> str:
     if m.get("src") == "копия" and m.get("src_addr"):
         cap += "копия <code>%s</code>\n" % short(m["src_addr"], 6)
     rows = []
-    if m["ex"].get("mcap"):
-        rows.append(("MC", "$" + _kfmt(m["ex"]["mcap"])))
-    if m["ex"].get("liq"):
-        rows.append(("Ликв", "$" + _kfmt(m["ex"]["liq"])))
-    if m["ex"].get("vol24"):
-        rows.append(("Объём", "$" + _kfmt(m["ex"]["vol24"])))
-    rows.append(("Холдеры", "{:,}".format(m["holders"]).replace(",", " ") if m["holders"] else "—"))
+
+    def _ex(v):
+        try:
+            return "{:,}".format(int(v)).replace(",", " ")
+        except Exception:
+            return "—"
+    rows.append(("MC", ("$" + _ex(m["ex"]["mcap"])) if m["ex"].get("mcap") else "—"))
+    rows.append(("Ликв", ("$" + _ex(m["ex"]["liq"])) if m["ex"].get("liq") else "—"))
+    rows.append(("Объём", ("$" + _ex(m["ex"]["vol24"])) if m["ex"].get("vol24") else "—"))
+    rows.append(("Холдеры", _ex(m["holders"]) if m["holders"] else "—"))
+    _en = float(m.get("entry_ton") or 0)
+    if _en <= 0 and m.get("spent") and m.get("tok"):
+        _en = float(m["spent"]) / float(m["tok"])
+    rows.append(("Вход", ("%s TON" % CH._pxf(_en)) if _en > 0 else "—"))
+    rows.append(("Цена", "%s TON" % CH._pxf(float(m.get("px_ton") or 0))))
     if m["dur"]:
         rows.append(("Держу", m["dur"]))
     if m.get("tok0"):
@@ -5190,6 +5202,8 @@ async def ton_pos_card(uid: int, pid: int, sig: str = "", fresh: bool = False):
             _en0 = float(m["entry_ton"] or 0)
             if _en0 <= 0 and m.get("entry") and m.get("usd"):
                 _en0 = float(m["entry"]) / float(m["usd"])
+            if _en0 <= 0 and m.get("tok") and m.get("spent"):
+                _en0 = float(m["spent"]) / float(m["tok"])
             path = await asyncio.to_thread(CH.pos_png, m["pnl"], m["spent"], m["tok"], unit_of("ton"),
                                             m["sym"], sig, m["name"], m["img"],
                                             _en0, m["px_ton"],
@@ -5346,10 +5360,47 @@ def chart_caption(m) -> str:
     _tag = ("🎯 снайп" if m.get("src") == "снайп"
             else "📡 копия" if m.get("src") else "")
     head = f"<b>{m['sym']}/TON</b>" + (f" · {_tag}" if _tag else "")
-    return (head + "\n"
-            f"{em('diamond','💎')} <b>{'+' if _d >= 0 else '−'}{sol_str(abs(_d))} TON</b>"
-            f" · <b>{m['pnl']:+.2f}%</b>\n"
-            f"<i>обновлено {time.strftime('%H:%M:%S', time.gmtime(time.time() + (m.get('tz') or 180) * 60))}</i>")
+
+    def _ex(v):
+        try:
+            return "{:,}".format(int(v)).replace(",", " ")
+        except Exception:
+            return "—"
+    _en = float(m.get("entry_ton") or 0)
+    if _en <= 0 and m.get("spent") and m.get("tok"):
+        _en = float(m["spent"]) / float(m["tok"])
+    cap = (head + "\n"
+           f"{em('diamond','💎')} <b>{'+' if _d >= 0 else '−'}{sol_str(abs(_d))} TON</b>"
+           f" · <b>{m['pnl']:+.2f}%</b>\n")
+    cap += ("<i>MC</i> <b>%s</b>   <i>Ликв</i> <b>%s</b>\n"
+            % (("$" + _ex(m["ex"]["mcap"])) if m["ex"].get("mcap") else "—",
+               ("$" + _ex(m["ex"]["liq"])) if m["ex"].get("liq") else "—"))
+    cap += ("<i>Объём</i> <b>%s</b>   <i>Холдеры</i> <b>%s</b>\n"
+            % (("$" + _ex(m["ex"]["vol24"])) if m["ex"].get("vol24") else "—",
+               _ex(m["holders"]) if m["holders"] else "—"))
+    cap += ("<i>Вход</i> <b>%s</b>   <i>Цена</i> <b>%s</b>\n"
+            % (("%s TON" % CH._pxf(_en)) if _en > 0 else "—",
+               "%s TON" % CH._pxf(float(m.get("px_ton") or 0))))
+    if m.get("liq_ton"):
+        cap += "<i>Ликвидность</i> <b>%.3f TON</b>\n" % float(m["liq_ton"])
+    if m.get("out25") or m.get("out50") or m.get("out100"):
+        cap += "<i>Выход 25/50/100%%</i> <b>%.4f / %.4f / %.4f TON</b>\n" % (
+            float(m.get("out25") or 0), float(m.get("out50") or 0),
+            float(m.get("out100") or 0))
+    if m.get("tax"):
+        cap += "<i>Налог на выход</i> <b>%g%%</b>\n" % (float(m["tax"]) / 100)
+    if m["hi24"] > m["lo24"]:
+        _r = max(0.0, min(100.0, (m["px"] - m["lo24"]) / (m["hi24"] - m["lo24"]) * 100))
+        cap += "<code>%s</code> %d%%\n" % (
+            _range_bar(m["lo24"], m["hi24"], m["entry"], m["px"]), int(_r))
+    if m["dur"]:
+        cap += "<i>Держу</i> <b>%s</b>\n" % m["dur"]
+    if m.get("tok"):
+        cap += "<i>Позиция</i> <b>%.6f TON · %s шт</b>\n" % (
+            float(m["worth"]), _tokf(m["tok"]))
+    cap += "<i>обновлено %s</i>" % time.strftime(
+        "%H:%M:%S", time.gmtime(time.time() + (m.get("tz") or 180) * 60))
+    return cap
 
 
 async def _warm(pid: int, tf: str = "15"):

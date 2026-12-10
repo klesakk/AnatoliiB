@@ -1015,10 +1015,17 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
         _a.append(("ликв %.3f TON" % float(inf["liq_ton"]), _wt))
     else:
         _a.append(("вне кривой", _gr))
+    def _ex(v):
+        try:
+            return "{:,}".format(int(v)).replace(",", " ")
+        except Exception:
+            return "—"
     if inf.get("mcap"):
-        _a.append(("MC $" + _kf(inf["mcap"]), _wt))
+        _a.append(("MC $" + _ex(inf["mcap"]), _wt))
+    if inf.get("liq"):
+        _a.append(("ликв $" + _ex(inf["liq"]), _wt))
     if inf.get("vol24"):
-        _a.append(("объём $" + _kf(inf["vol24"]), _wt))
+        _a.append(("объём $" + _ex(inf["vol24"]), _wt))
     _row(918, _a)
 
     _b = []
@@ -1311,14 +1318,14 @@ def pos_png(pnl_pct: float, spent: float, tokens: float, unit: str, sym: str, si
            "TON", font=_f(19, True), fill=soft)
     base += 38
     d.text((56, base), "вход", font=_f(18), fill=soft)
-    d.text((56, base + 26), "%.6f %s" % (spent, unit), font=_f(28, True), fill=white)
+    d.text((56, base + 26), "%s %s" % (_px(entry_px), unit),
+           font=_f(28, True), fill=white)
     d.text((56, base + 68), "сейчас", font=_f(18), fill=soft)
+    d.text((56, base + 94), "%s %s" % (_px(price_px), unit),
+           font=_f(28, True), fill=white)
     _sv = "%.6f %s" % (_wv, unit)
-    d.text((56, base + 94), _sv, font=_f(28, True), fill=white)
-    if tokens:
-        d.text((56 + d.textlength(_sv, font=_f(28, True)) + 14, base + 102),
-               "%s шт" % _num(tokens), font=_f(19), fill=soft)
-    d.text((56, base + 134), "цена %s %s" % (_px(price_px), unit),
+    _tl = (" · %s шт" % _num(tokens)) if tokens else ""
+    d.text((56, base + 134), ("позиция %s" % _sv) + _tl,
            font=_f(17), fill=(118, 130, 146))
 
     if not isinstance(chart, (list, tuple)):

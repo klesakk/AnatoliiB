@@ -826,6 +826,7 @@ _EXTRA = {
 "модель сохранена, в ротации": {"en": "model saved, in rotation", "zh": "模型已保存，轮换中", "es": "modelo guardado, en rotación", "tr": "model kaydedildi, rotasyonda"},
 "жетоны не пришли, ton вернулся рефандом": {"en": "tokens did not arrive, TON was refunded", "zh": "代币未到账，TON 已退回", "es": "los tokens no llegaron, TON fue reembolsado", "tr": "token gelmedi, TON iade edildi"},
 "нет вольта для жетона": {"en": "no vault for the jetton", "zh": "没有该代币的保管库", "es": "no hay bóveda para el jetón", "tr": "jeton için kasa yok"},
+"вольта": {"en": "vault", "zh": "保管库", "es": "bóveda", "tr": "kasa"},
 "ton не пришёл от продажи dedust": {"en": "TON did not arrive from the dedust sale", "zh": "DeDust 卖出未收到 TON", "es": "el TON no llegó de la venta en dedust", "tr": "dedust satışından TON gelmedi"},
 "читаются": {"en": "are read", "zh": "可读取", "es": "se leen", "tr": "okunuyor"},
 "dedust: резервы не читаются (%s / %s)": {"en": "dedust: reserves not read (%s / %s)", "zh": "dedust：储备读取失败（%s / %s）", "es": "dedust: reservas no leídas (%s / %s)", "tr": "dedust: rezervler okunamadı (%s / %s)"},
