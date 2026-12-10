@@ -1330,6 +1330,7 @@ async def screen_balance(bot: Bot, uid: int, chat_id: int):
         [Btn("Меню", "m:main", "home")]]))
 
 async def screen_positions(bot: Bot, uid: int, chat_id: int, page: int = 0):
+    STATE_DATA.setdefault(uid, {})["scr"] = "pos"
     def work():
         c = _conn()
         try:
@@ -1351,10 +1352,16 @@ async def screen_positions(bot: Bot, uid: int, chat_id: int, page: int = 0):
         await render(bot, chat_id, uid, "\n".join(lines), kb_back())
         return
     _u = unit_of(chain_of(uid))
-    try:
-        _usd = float(await asyncio.to_thread(ton.price_usd)) or 0.0
-    except Exception:
-        _usd = 0.0
+    _usd = 0.0
+    if _USDC["t"] and time.time() - _USDC["t"] < 30:
+        _usd = _USDC["v"]
+    else:
+        try:
+            _usd = float(await asyncio.to_thread(ton.price_usd)) or 0.0
+            if _usd:
+                _USDC["v"], _USDC["t"] = _usd, time.time()
+        except Exception:
+            _usd = 0.0
 
     def _calc(_part):
         from concurrent.futures import ThreadPoolExecutor
@@ -1429,20 +1436,25 @@ async def screen_positions(bot: Bot, uid: int, chat_id: int, page: int = 0):
     _need = False
     for p in part:
         hit = _PNLC.get(p["id"])
-        if hit and time.time() - hit[0] < 180:
+        if hit:
             _vals.append(((p["spent_lamports"] or 0) / LAMPORTS, hit[1], hit[2]))
+            if time.time() - hit[0] >= 30:
+                _need = True
         else:
             _vals.append(((p["spent_lamports"] or 0) / LAMPORTS, "", 0.0))
             _need = True
-    if _need:
-        try:
-            _vals = await asyncio.to_thread(_calc, part)
-        except Exception:
-            pass
-
     _o, _k = _paint(_vals)
     await render(bot, chat_id, uid, "\n".join(_o) + _tail,
                  InlineKeyboardMarkup(inline_keyboard=_k))
+    if _need:
+        try:
+            _v2 = await asyncio.to_thread(_calc, part)
+            if _v2 != _vals and STATE_DATA.get(uid, {}).get("scr") == "pos":
+                _o2, _k2 = _paint(_v2)
+                await render(bot, chat_id, uid, "\n".join(_o2) + _tail,
+                             InlineKeyboardMarkup(inline_keyboard=_k2))
+        except Exception:
+            pass
 
 @dp.callback_query(F.data.startswith("pospg:"))
 async def cb_pospg(cb: CallbackQuery):
@@ -4757,7 +4769,7 @@ def _hold(meta: dict) -> int:
 async def pos_metrics(uid: int, pid: int, tf: str = "15"):
     key = "%d:%s" % (pid, tf)
     hit = _METRICS.get(key)
-    if hit and time.time() - hit[0] < 10:
+    if hit and time.time() - hit[0] < 30:
         return hit[1]
 
     def q():
@@ -4973,6 +4985,15 @@ async def pos_metrics(uid: int, pid: int, tf: str = "15"):
     if data:
         _OHLC[mint] = data
     ohlc = data or _OHLC.get(mint) or []
+    _pxt = float(_pv or _pt0 or ((px / usd) if (usd and px) else 0.0) or 0.0)
+    if _pxt <= 0:
+        try:
+            if ohlc:
+                _pxt = float(ohlc[-1].get("c") or 0)
+            elif closes:
+                _pxt = float(closes[-1])
+        except Exception:
+            _pxt = 0.0
     out = {"mint": mint, "uid": uid,
            "tok0": (int(pos.get("amount_start") or pos["amount_raw"] or 0) / (10 ** dec)), "sym": (meta.get("symbol") or "").upper() or short(mint, 5),
            "name": meta.get("name") or "", "img": meta.get("image") or "",
@@ -4983,7 +5004,7 @@ async def pos_metrics(uid: int, pid: int, tf: str = "15"):
            "entry_ton": float((spent / tok) if tok else 0.0),
            "tax": _tax, "liq_ton": _liq_ton,
            "out25": worth * 0.25, "out50": worth * 0.5, "out100": worth,
-           "px_ton": float(_pv or _pt0 or ((px / usd) if (usd and px) else 0.0) or 0),
+           "px_ton": _pxt,
            "closes": closes, "dur": dur, "tz": tz_of(uid), "holders": _hold(meta),
            "ex": ex, "bal": bal, "lo24": lo24, "hi24": hi24, "ohlc": ohlc}
     _METRICS[key] = (time.time(), out)
@@ -5057,14 +5078,15 @@ def pos_caption(m) -> str:
 
 
 async def ton_pos_card(uid: int, pid: int, sig: str = "", fresh: bool = False):
+    STATE_DATA.setdefault(uid, {})["scr"] = "card"
     if fresh:
         for _k in [k for k in list(_METRICS) if k.startswith("%d:" % pid)]:
             _METRICS.pop(_k, None)
-        _CHART.pop(pid, None)
-        _CHART_AT.pop(pid, None)
+        _CHART.pop("c:%d" % pid, None)
+        _CHART_AT.pop("c:%d" % pid, None)
     _mk = "%d:15" % pid
     _hitm = _METRICS.get(_mk)
-    if _hitm and time.time() - _hitm[0] < 90:
+    if _hitm and time.time() - _hitm[0] < 60:
         m = _hitm[1]
         asyncio.create_task(pos_metrics(uid, pid))
     else:
@@ -5094,8 +5116,9 @@ async def ton_pos_card(uid: int, pid: int, sig: str = "", fresh: bool = False):
     else:
         cap += "\n<i>авто выкл</i>"
     path = ""
-    hit = _CHART.get(pid)
-    _stale = time.time() - _CHART_AT.get(pid, 0) >= 12
+    _ck = "c:%d" % pid
+    hit = _CHART.get(_ck)
+    _stale = time.time() - _CHART_AT.get(_ck, 0) >= 45
     if hit and not _stale:
         path = hit
     if not path:
@@ -5107,17 +5130,20 @@ async def ton_pos_card(uid: int, pid: int, sig: str = "", fresh: bool = False):
                 "lo24": m["lo24"], "hi24": m["hi24"],
                 "rng": rng_pct, "bar": _range_bar(m["lo24"], m["hi24"], m["entry"], m["px"])}
         try:
+            _en0 = float(m["entry_ton"] or 0)
+            if _en0 <= 0 and m.get("entry") and m.get("usd"):
+                _en0 = float(m["entry"]) / float(m["usd"])
             path = await asyncio.to_thread(CH.pos_png, m["pnl"], m["spent"], m["tok"], unit_of("ton"),
                                             m["sym"], sig, m["name"], m["img"],
-                                            m["entry_ton"], m["px_ton"],
+                                            _en0, m["px_ton"],
                                             m["ohlc"], m["dur"], "", info,
                                             worth=m.get("gross") or m["worth"], tz=m["tz"], w=1000, h=1180)
         except Exception:
             path = ""
     if path:
         if not _stale:
-            _CHART[pid] = path
-            _CHART_AT[pid] = time.time()
+            _CHART[_ck] = path
+            _CHART_AT[_ck] = time.time()
     else:
         path = _CHART.get(pid) or ""
     kb = InlineKeyboardMarkup(inline_keyboard=[

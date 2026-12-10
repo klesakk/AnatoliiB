@@ -517,13 +517,13 @@ def _ops_of(mint: str) -> frozenset:
         for _a in range(3):
             try:
                 resp = requests.get("https://toncenter.com/api/v3/transactions",
-                                    params={"account": r, "limit": 12, "include_msg_body": "true"},
+                                    params={"account": r, "limit": 25, "include_msg_body": "true"},
                                     timeout=8)
             except Exception:
                 time.sleep(1.0)
                 continue
             if resp.status_code == 429:
-                time.sleep(1.2 * (_a + 1))
+                time.sleep(0.4 * (_a + 1))
                 continue
             if resp.status_code != 200:
                 break
@@ -543,6 +543,8 @@ def _ops_of(mint: str) -> frozenset:
                     op = s0.load_uint(32)
                     if op in (DEX_BUY, DEX_SELL, CURVE_BUY, CURVE_SELL):
                         ops.add(op)
+                if len(ops) >= 2:
+                    break
             break
     res = frozenset(ops)
     if ok or not r:
@@ -665,22 +667,11 @@ def _venue(mint: str) -> str:
     if hit and time.time() - hit[0] < 300:
         return hit[1]
     v = ""
-    try:
-        import services.tokeninfo as _ti
-        p = (_ti._fetch_ton(mint) or {}).get("pair") or {}
-        pa = p.get("pairAddress") or ""
-        if pa and _ti._raw(pa) != _ti._raw(mint):
-            v = "pool"
-        elif p.get("dexId") == "presale":
-            v = "presale"
-    except Exception:
-        v = ""
-    if not v:
-        ops = _ops_of(mint)
-        if ops & {DEX_BUY, DEX_SELL}:
-            v = "dex"
-        elif ops:
-            v = "presale"
+    ops = _ops_of(mint)
+    if ops & {DEX_BUY, DEX_SELL}:
+        v = "dex"
+    elif ops:
+        v = "presale"
     if len(_VENUE) > 500:
         _VENUE.clear()
     _VENUE[mint] = (time.time(), v)

@@ -1343,7 +1343,7 @@ def pos_png(pnl_pct: float, spent: float, tokens: float, unit: str, sym: str, si
                     continue
                 if _h >= _l > 0 and _o > 0 and _c > 0:
                     _bars.append((_o, _h, _l, _c))
-        _cndl = len(_bars) >= 12
+        _cndl = False
         _a = float(entry_px or 0)
         _b = float(price_px or 0)
         if not _a and vals:
@@ -1398,21 +1398,15 @@ def pos_png(pnl_pct: float, spent: float, tokens: float, unit: str, sym: str, si
             od.line(pts, fill=acc + (255,), width=6, joint="curve")
             _ey = 0
             if entry_px > 0:
-                if lo <= entry_px <= hi:
-                    _ey = int(max(y0 + 22, min(y1 - 8, _y(entry_px))))
-                    for gx in range(x0, x1, 18):
-                        od.line([gx, _ey, gx + 9, _ey], fill=(255, 255, 255, 150), width=2)
-                    _et = "вход %.8f" % entry_px
-                    _ew = od.textlength(_et, font=_f(15, True)) + 18
-                    od.rounded_rectangle([x0 + 8, _ey - 18, x0 + 8 + _ew, _ey + 2],
-                                         radius=6, fill=(10, 14, 20, 225))
-                    od.text((x0 + 17, _ey - 15), _et, font=_f(15, True), fill=(240, 244, 250))
-                else:
-                    el = ("вход %.8f ↑" if entry_px > hi else "вход %.8f ↓") % entry_px
-                    tw3 = od.textlength(el, font=_f(15, True))
-                    od.rounded_rectangle([x0 + 8, y0 + 6, x0 + 8 + tw3 + 18, y0 + 32],
-                                         radius=6, fill=(10, 14, 20, 225))
-                    od.text((x0 + 17, y0 + 9), el, font=_f(15, True), fill=(240, 244, 250))
+                _out = 1 if entry_px > hi else (-1 if entry_px < lo else 0)
+                _ey = int(max(y0 + 22, min(y1 - 8, _y(entry_px))))
+                for gx in range(x0, x1, 18):
+                    od.line([gx, _ey, gx + 9, _ey], fill=(255, 255, 255, 150), width=2)
+                _et = ("вход %.8f" % entry_px) + (" ↑" if _out > 0 else (" ↓" if _out < 0 else ""))
+                _ew = od.textlength(_et, font=_f(15, True)) + 18
+                od.rounded_rectangle([x0 + 8, _ey - 18, x0 + 8 + _ew, _ey + 2],
+                                     radius=6, fill=(10, 14, 20, 225))
+                od.text((x0 + 17, _ey - 15), _et, font=_f(15, True), fill=(240, 244, 250))
             img = Image.alpha_composite(img.convert("RGBA"), ov).convert("RGB")
             d = ImageDraw.Draw(img)
             if price_px > 0:

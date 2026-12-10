@@ -140,11 +140,25 @@ def current_gross(rpc, row) -> float:
         return 0.0
 
 
+_PC: dict = {}
+
+
 def current_price_ton(row) -> float:
-    """Маржинальная цена в TON за жетон: последняя реальная сделка, затем резервы."""
+    """Цена в TON за жетон с коротким кэшем по минту."""
     mint = _get(row, "mint")
     if not mint:
         return 0.0
+    hit = _PC.get(mint)
+    if hit and time.time() - hit[0] < 15:
+        return hit[1]
+    v = _price_ton(mint, row)
+    if len(_PC) > 800:
+        _PC.clear()
+    _PC[mint] = (time.time(), v)
+    return v
+
+
+def _price_ton(mint: str, row) -> float:
     try:
         _v = TT._venue(mint)
         if _v == "dex":

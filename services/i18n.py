@@ -671,6 +671,8 @@ _WORDS["tr"].update({"конкурир":"rekabet","чуж":"başkasının","ло
 _EN2RU.update({"describe":"опиши","issue":"проблема","goes":"уходит","moderators":"модераторам","one":"один","tap":"тап","out":"выход","attach":"приложи","about":"по","trade":"сделке","message":"сообщением","stop":"стоп"})
 
 _EXTRA = {
+    "коротким": {"en": "short", "zh": "短", "es": "corto", "tr": "kısa"},
+    "кэшем": {"en": "cache", "zh": "缓存", "es": "caché", "tr": "önbellek"},
     "реальный": {"en": "real", "zh": "真实", "es": "real", "tr": "gerçek"},
     "покупку": {"en": "purchase", "zh": "购买", "es": "compra", "tr": "alım"},
     "круг": {"en": "round trip", "zh": "往返", "es": "ida y vuelta", "tr": "gidiş dönüş"},
