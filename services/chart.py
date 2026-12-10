@@ -171,12 +171,8 @@ def _dex_candles(pool: str, tf: str = "15", limit: int = 80) -> list:
         if not buckets:
             return []
         keys = sorted(buckets)
-        if len(keys) >= 12:
-            end = max(keys[-1], int(time.time()) - int(time.time()) % st)
-            start = end - (limit - 1) * st
-        else:
-            end = keys[-1]
-            start = max(keys[0], end - (limit - 1) * st)
+        end = keys[-1]
+        start = max(keys[0], end - (limit - 1) * st)
         out = []
         prev = float(buckets[keys[0]][0])
         b = start
@@ -368,7 +364,7 @@ def _tlbl(t: int, tf: str) -> str:
 
 def _xlabels(d, data, xs, y, tf) -> None:
     n = len(data)
-    if n < 4:
+    if n < 8:
         return
     k = max(1, n // 5)
     fnt = _f(11)
@@ -462,14 +458,12 @@ def _fetch(pool: str, tf: str = "15", limit: int = 80, net: str = "solana",
            tries: int = 4) -> list:
     unit, agg = _MAP.get(tf) or _MAP["15"]
     limit = min(int(limit), 1000)
-    if net == "ton":
-        tries = min(tries, 2)
     url = BASE.format(net, pool, unit)
     for i in range(tries):
         try:
             r = _gget(url, {"aggregate": agg, "limit": limit})
             if r.status_code == 429:
-                time.sleep(0.6 * (i + 1))
+                time.sleep(1.2 * (i + 1))
                 continue
             if r.status_code != 200:
                 break
@@ -507,14 +501,6 @@ def candles(pool: str, tf: str = "15", limit: int = 80, net: str = "solana",
         _ttl = 120 if len(hit[1]) >= 20 else 45
         if time.time() - hit[0] < _ttl:
             return hit[1]
-    if net == "ton" and not fresh:
-        _df, _daf = _disk_get(net, pool, tf)
-        if _df and len(_df) >= 12:
-            _CACHE[key] = (time.time(), _df)
-            if _daf > 45:
-                threading.Thread(target=_bg_refresh, args=(pool, tf, limit, net),
-                                 daemon=True).start()
-            return _df
     if net == "ton":
         _g0 = _gt_ohlcv(pool, tf, limit)
         if _g0:
@@ -874,7 +860,8 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
                        h=float(c.get("h") or c["c"]) * _kk,
                        l=float(c.get("l") or c["c"]) * _kk,
                        c=float(c["c"]) * _kk) for c in cs]
-    _real = [c for c in cs if float(c.get("c") or 0) > 0] or cs
+    _real = [c for c in cs if not c.get("f")
+             and float(c.get("h") or 0) != float(c.get("l") or 0)] or cs
     if _real and _b > 0:
         _last = dict(_real[-1])
         _last["c"] = _b
@@ -883,7 +870,7 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
         _real[-1] = _last
     x0, x1, y0, y1 = 44, 900, 152, 860
     _rv = [c for c in _real if float(c.get("h") or 0) != float(c.get("l") or 0)]
-    if len(_real) >= 4:
+    if len(_real) >= 2:
         hi, lo = _band(_real)
         _sp = hi - lo
         for _v in (_a, _b):
@@ -904,7 +891,8 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
             d.text((x1 + 26, gy - 8), _px(hi - (hi - lo) * k / 3), font=_f(15), fill=(96, 108, 124))
         _n = len(_real)
         step = (x1 - x0) / max(1, _n)
-        bw = max(2.0, min(step * 0.62, 13))
+        bw = (max(2.0, min(step * 0.30, 10)) if _n <= 4
+              else max(3.0, min(step * 0.72, 40)))
         vmax = max((float(c.get("v") or 0) for c in _real), default=0.0) or 1.0
         xs = []
         ov = Image.new("RGBA", (w, h), (0, 0, 0, 0))
@@ -929,14 +917,10 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
                              fill=(52, 226, 130, 105) if cl >= o_ else (240, 88, 72, 95))
         img = Image.alpha_composite(img.convert("RGBA"), ov).convert("RGB")
         d = ImageDraw.Draw(img)
-        if _n >= 1:
+        if _n <= 4:
             _cl = [(xs[_i4], _y(float(_c4["c"]))) for _i4, _c4 in enumerate(_real)]
             if len(_cl) > 1:
                 d.line(_cl, fill=acc, width=3, joint="curve")
-            elif _cl:
-                d.line([(x0, _cl[0][1]), (x1, _cl[0][1])], fill=acc, width=3)
-            for _p4 in _cl:
-                d.ellipse([_p4[0] - 3, _p4[1] - 3, _p4[0] + 3, _p4[1] + 3], fill=acc)
         if _a > 0:
             if lo <= _a <= hi:
                 ey = _y(_a)
@@ -991,12 +975,6 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
                 if _hh >= _ll > 0 and _oo > 0 and _cc > 0:
                     _cbars.append((_oo, _hh, _ll, _cc))
         _cndl = len(_cbars) >= 12
-        if _cndl and price_px > 0 and _vals:
-            _lc = _vals[-1]
-            if _lc > 0 and not (0.8 < _lc / price_px < 1.25):
-                _k = price_px / _lc
-                _vals = [v * _k for v in _vals]
-                _cbars = [(o * _k, hh * _k, ll * _k, c * _k) for (o, hh, ll, c) in _cbars]
         hi = max(_vals)
         lo = min(_vals)
         if _a > 0:
@@ -1099,12 +1077,6 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
         _b.append(("выход 25/50/100%%: %.4f / %.4f / %.4f TON" % (
             float(inf.get("out25") or 0), float(inf.get("out50") or 0),
             float(inf.get("out100") or 0)), _wt))
-    if inf.get("buys") or inf.get("sells"):
-        _b.append(("▲ %s · ▼ %s" % (inf.get("buys") or 0, inf.get("sells") or 0), _wt))
-    if inf.get("top10") is not None:
-        _b.append(("топ-10 %.1f%%" % float(inf["top10"]), _wt))
-    if inf.get("lp") is not None:
-        _b.append(("LP %.0f%%" % float(inf["lp"]), _gr))
     if inf.get("holders"):
         _b.append(("{:,}".format(int(inf["holders"])).replace(",", " ") + " холд.", _gr))
     if inf.get("dur"):
@@ -1429,8 +1401,8 @@ def pos_png(pnl_pct: float, spent: float, tokens: float, unit: str, sym: str, si
             _a = vals[0]
         if not _b and vals:
             _b = vals[-1]
-        _flat = ((not vals) or (max(vals) - min(vals)) <= max(vals) * 0.0015
-                 or len(vals) < 8)
+        _flat = ((not vals) or len(vals) < 8
+                 or (max(vals) - min(vals)) <= max(vals) * 0.0015)
         if _flat and not _cndl:
             import math as _m
             _s = _a or _b or 1.0
@@ -1638,7 +1610,7 @@ def png(data: list, mint: str, tf: str, meta: dict | None = None, w: int = 1000,
     thin = sum(1 for c in data if not c.get("f")
                and float(c.get("h") or 0) != float(c.get("l") or 0)) < 4
     if thin:
-        real = _rl
+        real = data
         n = len(real)
         step = (right - left) / max(n, 1)
         off = step / 2
@@ -1665,7 +1637,7 @@ def png(data: list, mint: str, tf: str, meta: dict | None = None, w: int = 1000,
         d = ImageDraw.Draw(img)
         _xlabels(d, real, xs, bot - 15, tf)
     else:
-        real = _rl
+        real = [c for c in data if float(c.get("h") or 0) > 0] or data
         n = len(real)
         step = (right - left) / max(n, 1)
         off = step / 2
@@ -1693,9 +1665,6 @@ def png(data: list, mint: str, tf: str, meta: dict | None = None, w: int = 1000,
         d = ImageDraw.Draw(img)
         _xlabels(d, real, xs, bot - 15, tf)
 
-    if len(real) > 1:
-        _pl = [(xs[_j5], y(_c5["c"])) for _j5, _c5 in enumerate(real)]
-        d.line(_pl, fill=accent, width=2)
     last = data[-1]
     ly = min(max(y(last["c"]), top + 14), bot - 14)
     d.line([(left, ly), (right, ly)], fill=accent, width=1)
@@ -1853,7 +1822,7 @@ def _live_pools() -> list:
     try:
         c = sqlite3.connect(_db_path(), timeout=5)
         c.row_factory = sqlite3.Row
-        rows = c.execute("SELECT mint FROM positions WHERE status = 'open'"
+        rows = c.execute("SELECT mint, ex FROM positions WHERE status = 'open'"
                          " ORDER BY id DESC LIMIT 8").fetchall()
         c.close()
     except Exception:
@@ -1861,7 +1830,7 @@ def _live_pools() -> list:
     for r in rows:
         p = ""
         try:
-            p = ((json.loads(r["ex"] or "{}") or {}).get("pair") or "") if "ex" in r.keys() else ""
+            p = (json.loads(r["ex"] or "{}") or {}).get("pair") or ""
         except Exception:
             p = ""
         if not p:
