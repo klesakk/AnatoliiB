@@ -3691,6 +3691,7 @@ async def show_card(bot: Bot, uid: int, chat_id: int, mint: str):
     if not mint:
         await screen_stale(bot, uid, chat_id)
         return
+    await render(bot, chat_id, uid, f"{em('hist', '🔎')} <b>Загружаю</b> …")
     try:
         info = await asyncio.to_thread(_info_cached, mint)
     except Exception:
