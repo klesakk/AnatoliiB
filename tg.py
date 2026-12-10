@@ -4727,10 +4727,22 @@ async def do_sell(bot: Bot, uid: int, chat_id: int, pct: int, pid: int | None = 
         finally:
             c.close()
     spent, spent_total, pnl_total, spent_left, _m = await asyncio.to_thread(_pnl)
-    _cash = (pnl_total + spent_total - spent_left) / LAMPORTS
-    _rem = out * (100 - pct) / pct if pct < 100 else 0.0
+    _mb = _MBASE.get(pid)
+    _got = out
+    _mw = 0.0
+    _mp = None
+    if _mb and time.time() - _mb[0] < 120:
+        try:
+            _mw = float(_mb[1]["worth"])
+            _mp = float(_mb[1]["pnl"])
+        except Exception:
+            _mw = 0.0
+            _mp = None
+    _cash = (_mw * pct / 100.0) if _mw > 0 else (_got / LAMPORTS)
+    _rem = _cash * (100 - pct) / pct if pct < 100 else 0.0
     out_total = _cash + _rem
-    res_pct = ((out_total * LAMPORTS - spent_total) / spent_total * 100) if spent_total else 0.0
+    res_pct = _mp if _mp is not None else (
+        ((_got / LAMPORTS - spent_total) / spent_total * 100) if spent_total else 0.0)
     _pair = (STATE_DATA.get(uid, {}).get("info") or {}).get("pair") or {}
     _bt = _pair.get("baseToken") or {}
     _sym = _bt.get("symbol") or short(_m or "?", 6)
@@ -4741,10 +4753,11 @@ async def do_sell(bot: Bot, uid: int, chat_id: int, pct: int, pid: int | None = 
         try:
             card = await asyncio.to_thread(
                 CH.exit_png, pct, res_pct,
-                spent_total / LAMPORTS, out_total, unit_of(chain_of(uid)), _sym, sig, _name, _img)
+                spent_total / LAMPORTS, out_total, unit_of(chain_of(uid)), _sym, sig, _name, _img,
+                float(_mb[1].get("entry_ton") or 0.0) if _mb else 0.0,
+                float(_mb[1].get("px_ton") or 0.0) if _mb else 0.0)
         except Exception:
             card = ""
-    _mb = _MBASE.get(pid)
     _mk = ""
     if _mb and time.time() - _mb[0] < 120:
         try:
@@ -4753,12 +4766,12 @@ async def do_sell(bot: Bot, uid: int, chat_id: int, pct: int, pid: int | None = 
             _mk = ""
     if sig == "paper":
         note = (f"{em('check','✅')} <b>Продано {pct}%</b>\n{DIV}\n"
-                f"получено: <b>{sol_str(out)} {unit_of(chain_of(uid))}</b>\n"
+                f"получено: <b>{sol_str(_got)} {unit_of(chain_of(uid))}</b>\n"
                 f"результат: <b>{extra:+.2f}%</b>\n{_mk}{DIV}\n"
                 "<i>Спасибо, что торгуешь с нами. Ждём тебя в следующей сделке.</i>")
     else:
         note = (f"{em('check','✅')} <b>Продано {pct}%</b>\n{DIV}\n"
-                f"получено: <b>{sol_str(out)} {unit_of(chain_of(uid))}</b>\n"
+                f"получено: <b>{sol_str(_got)} {unit_of(chain_of(uid))}</b>\n"
                 f"итого: <b>{sol_str(out_total)} {unit_of(chain_of(uid))}</b> · <b>{res_pct:+.2f}%</b>\n"
                 f"{_mk}\n"
                 f"<a href=\"{_tx_url(sig)}\">транзакция</a>\n{DIV}\n"
@@ -4899,21 +4912,33 @@ async def pos_metrics(uid: int, pid: int, tf: str = "15"):
         return v
 
     meta, usd = await asyncio.gather(_meta(), _usd())
+    _bl = 0.0
+    _pt1 = 0.0
+    _fx = {}
     if (TT._CURVE_C.get(mint) or (0, False))[1]:
         ex = (_EXC.get(mint) or (0, {}))[1] or {}
     else:
+        _r1, _r2 = await asyncio.gather(
+            asyncio.wait_for(_ex(), 2.0), _bal(), return_exceptions=True)
         try:
-            ex = await asyncio.wait_for(_ex(), 2.0)
+            _fx = await asyncio.wait_for(asyncio.to_thread(TI.fetch, mint), 3.0) or {}
         except Exception:
-            ex = (_EXC.get(mint) or (0, {}))[1] or {}
+            _fx = {}
+        ex = _r1 if isinstance(_r1, dict) else ((_EXC.get(mint) or (0, {}))[1] or {})
+        try:
+            _bl = float(_r2)
+        except Exception:
+            _bl = 0.0
+        _pt1 = 0.0
     _cv = _CURVE.get(mint)
     _tax, _liq_ton = (_cv[1] if _cv else (0, 0.0))
     asyncio.create_task(_taxf())
-    _pv = 0.0
-    try:
-        _pv = float(await asyncio.to_thread(Pos.current_price_ton, pos) or 0)
-    except Exception:
-        _pv = 0.0
+    _pv = _pt1
+    if _pv <= 0:
+        try:
+            _pv = float(await asyncio.to_thread(Pos.current_price_ton, pos) or 0)
+        except Exception:
+            _pv = 0.0
     if _pv <= 0:
         try:
             _sn = float((await asyncio.to_thread(TI.snapshot, mint) or {}).get("price") or 0)
@@ -4922,7 +4947,7 @@ async def pos_metrics(uid: int, pid: int, tf: str = "15"):
         if _sn > 0 and usd:
             _pv = _sn / usd
     px = (_pv * usd) if _pv > 0 else float(ex.get("price") or 0)
-    bal = 0.0
+    bal = _bl
     dec = int(meta.get("decimals") or pos.get("token_decimals") or 9)
     spent = int(pos["spent_lamports"] or 0) / LAMPORTS
     tok = int(pos["amount_raw"] or 0) / (10 ** dec)
@@ -4976,6 +5001,14 @@ async def pos_metrics(uid: int, pid: int, tf: str = "15"):
     if spent:
         gross = spent * (1.0 + pnl / 100.0)
         worth = gross * 0.975
+    if int(pos["amount_raw"] or 0) == 0 and int(pos["spent_start"] or 0) > 0:
+        _ss1 = int(pos["spent_start"] or 0) / LAMPORTS
+        _pl1 = int(pos.get("pnl_lamports") or 0) / LAMPORTS
+        spent = _ss1
+        tok = int(pos.get("amount_start") or 0) / (10 ** dec)
+        worth = _ss1 + _pl1
+        gross = worth
+        pnl = (_pl1 / _ss1 * 100.0) if _ss1 else 0.0
     data = []
     closes = []
     if time.time() - (_CLOSES.get("_at:" + mint) or 0) > 45:
@@ -4990,12 +5023,12 @@ async def pos_metrics(uid: int, pid: int, tf: str = "15"):
             pool = ex.get("pair") or ""
             if not pool:
                 data = _s0
-            elif len(_s0) >= 2:
+            elif False:
                 data = _s0
             else:
                 try:
                     pool = await asyncio.wait_for(
-                        asyncio.to_thread(CH.resolve, mint, "ton"), 3.0)
+                        asyncio.to_thread(CH.resolve, mint, "ton"), 1.8)
                 except Exception:
                     pool = ""
                 try:
@@ -5003,21 +5036,49 @@ async def pos_metrics(uid: int, pid: int, tf: str = "15"):
                         asyncio.to_thread(CH.candles, pool, tf, 90, "ton"), 3.0)) if pool else []
                 except Exception:
                     data = []
-                if len(_s0) > len(data):
+                if len(data) < 12 and len(_s0) > len(data):
                     data = _s0
-                if len(data) < 4 and pool:
-                    for _alt in ("1", "5"):
+                if len(data) < 12 and pool:
+                    for _alt in ("5", "15", "1"):
                         if str(_alt) == str(tf):
                             continue
                         try:
                             _d2 = await asyncio.wait_for(
-                                asyncio.to_thread(CH.candles, pool, _alt, 90, "ton"), 2.5)
+                                asyncio.to_thread(CH.candles, pool, _alt, 90, "ton"), 1.5)
                         except Exception:
                             _d2 = []
+                        _k2 = max(1, int(CH._SECS.get(tf, 900) / CH._SECS.get(_alt, 60)))
+                        if _d2 and _k2 > 1:
+                            _d2 = CH._agg(_d2, _k2)
                         if len(_d2) > len(data):
                             data = _d2
+                        if len(data) >= 12:
+                            break
                         if len(data) >= 4:
                             break
+            if len(data) < 12 and pool:
+                try:
+                    _d3 = await asyncio.wait_for(
+                        asyncio.to_thread(CH._dex_candles, pool, tf, 90), 2.0)
+                except Exception:
+                    _d3 = []
+                if len(_d3) > len(data):
+                    data = _d3
+            if len(data) < 12:
+                _p2 = ""
+                try:
+                    _p2 = await asyncio.wait_for(
+                        asyncio.to_thread(CH.resolve, mint, "ton"), 1.8)
+                except Exception:
+                    _p2 = ""
+                if _p2 and _p2 != pool:
+                    try:
+                        _d4 = await asyncio.wait_for(
+                            asyncio.to_thread(CH.candles, _p2, tf, 90, "ton"), 2.2)
+                    except Exception:
+                        _d4 = []
+                    if len(_d4) > len(data):
+                        data = _d4
             if not data and spent and tok:
                 _ep0 = spent / tok
                 _cp0 = _ep0 * (1 + (pnl or 0) / 100)
@@ -5062,12 +5123,16 @@ async def pos_metrics(uid: int, pid: int, tf: str = "15"):
            "src": (pos.get("source") or ""),
            "src_addr": (pos.get("source_addr") or ""),
            "entry": Pos.usd_entry(pos, usd) or ((spent * usd / tok) if tok else 0.0), "worth": worth, "gross": gross, "pnl": pnl,
-           "entry_ton": float((spent / tok) if tok else 0.0),
+           "entry_ton": float(_e_ton0 or ((spent / tok) if tok else 0.0)),
            "tax": _tax, "liq_ton": _liq_ton,
            "out25": worth * 0.25, "out50": worth * 0.5, "out100": worth,
            "px_ton": _pxt,
            "closes": closes, "dur": dur, "tz": tz_of(uid), "holders": _hold(meta),
-           "ex": ex, "bal": bal, "lo24": lo24, "hi24": hi24, "ohlc": ohlc}
+           "ex": ex, "bal": bal, "lo24": lo24, "hi24": hi24, "ohlc": ohlc,
+           "top10": _fx.get("top10"), "lp": _fx.get("lp_locked"),
+           "safety": (TI.verdict(_fx)[0] if _fx else ""),
+           "buys": (((_fx.get("pair") or {}).get("txns") or {}).get("h24") or {}).get("buys"),
+           "sells": (((_fx.get("pair") or {}).get("txns") or {}).get("h24") or {}).get("sells")}
     _METRICS[key] = (time.time(), out)
     return out
 
@@ -5185,7 +5250,7 @@ async def ton_pos_card(uid: int, pid: int, sig: str = "", fresh: bool = False):
     else:
         cap += "\n<i>авто выкл</i>"
     path = ""
-    _ck = "c:%d" % pid
+    _ck = "c:%d:%s" % (pid, locals().get("tf", ""))
     hit = _CHART.get(_ck)
     _stale = time.time() - _CHART_AT.get(_ck, 0) >= 45
     if hit and not _stale:
@@ -5197,7 +5262,9 @@ async def ton_pos_card(uid: int, pid: int, sig: str = "", fresh: bool = False):
         info = {"mcap": m["ex"].get("mcap"), "liq": m["ex"].get("liq"),
                 "vol24": m["ex"].get("vol24"), "holders": m["holders"], "dur": m["dur"],
                 "lo24": m["lo24"], "hi24": m["hi24"],
-                "rng": rng_pct, "bar": _range_bar(m["lo24"], m["hi24"], m["entry"], m["px"])}
+                "rng": rng_pct, "bar": _range_bar(m["lo24"], m["hi24"], m["entry"], m["px"]),
+                "top10": m.get("top10"), "lp": m.get("lp"),
+                "buys": m.get("buys"), "sells": m.get("sells")}
         try:
             _en0 = float(m["entry_ton"] or 0)
             if _en0 <= 0 and m.get("entry") and m.get("usd"):

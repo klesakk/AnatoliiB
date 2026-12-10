@@ -171,8 +171,8 @@ def _dex_candles(pool: str, tf: str = "15", limit: int = 80) -> list:
         if not buckets:
             return []
         keys = sorted(buckets)
-        end = keys[-1]
-        start = max(keys[0], end - (limit - 1) * st)
+        end = max(keys[-1], int(time.time()) - int(time.time()) % st)
+        start = end - (limit - 1) * st
         out = []
         prev = float(buckets[keys[0]][0])
         b = start
@@ -661,6 +661,7 @@ def _shade(w: int, h: int):
 
 def exit_png(pct: int, pnl_pct: float, spent: float, worth: float, unit: str,
              sym: str, sig: str, name: str = "", img_url: str = "",
+             entry_px: float = 0.0, price_px: float = 0.0,
              w: int = 1000, h: int = 1000) -> str:
     import os
     from PIL import ImageEnhance, ImageFilter
@@ -740,6 +741,34 @@ def exit_png(pct: int, pnl_pct: float, spent: float, worth: float, unit: str,
     _dl = worth - spent
     d.text((64, 372 + sz + 16), "%s%.6f %s" % ("+" if _dl >= 0 else "−", abs(_dl), unit),
            font=_f(38, True), fill=white)
+
+    if entry_px > 0 or price_px > 0:
+        import math as _mm
+        _cx0, _cx1, _cy0, _cy1 = 56, w - 56, 592, 742
+        _ea = entry_px or price_px
+        _eb = price_px or _ea
+        _lo2, _hi2 = min(_ea, _eb), max(_ea, _eb)
+        if _hi2 - _lo2 <= (_hi2 or 1.0) * 0.0012:
+            _q2 = (_hi2 or 1.0) * 0.0022
+            _hi2 += _q2
+            _lo2 -= _q2
+        _pd2 = (_hi2 - _lo2) * 0.15
+        _hi2 += _pd2
+        _lo2 -= _pd2
+
+        def _yy2(v):
+            return _cy1 - max(0.0, min(1.0, (float(v) - _lo2) / (_hi2 - _lo2))) * (_cy1 - _cy0)
+        _n2 = 64
+        _pts2 = []
+        for _k3 in range(_n2):
+            _t3 = _k3 / (_n2 - 1)
+            _wv = _mm.sin(_t3 * _mm.pi * 3.0) * _mm.sin(_t3 * _mm.pi) * ((_hi2 - _lo2) * 0.10)
+            _pts2.append((_cx0 + _t3 * (_cx1 - _cx0), _yy2(_ea + (_eb - _ea) * _t3 + _wv)))
+        d.line(_pts2, fill=acc, width=3, joint="curve")
+        _ey = _yy2(_ea)
+        for _gx in range(_cx0, _cx1, 14):
+            d.line([_gx, _ey, _gx + 7, _ey], fill=tuple(int(c * 0.6) for c in acc))
+        d.polygon([(_cx1 - 8, _ey - 8), (_cx1 - 8, _ey + 8), (_cx1 + 6, _ey)], fill=acc)
 
     py = 762
     d.rounded_rectangle([56, py, w - 56, py + 148], radius=28, fill="#0d141c",
@@ -824,8 +853,7 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
                        h=float(c.get("h") or c["c"]) * _kk,
                        l=float(c.get("l") or c["c"]) * _kk,
                        c=float(c["c"]) * _kk) for c in cs]
-    _real = [c for c in cs if not c.get("f")
-             and float(c.get("h") or 0) != float(c.get("l") or 0)] or cs
+    _real = [c for c in cs if float(c.get("c") or 0) > 0] or cs
     if _real and _b > 0:
         _last = dict(_real[-1])
         _last["c"] = _b
@@ -834,7 +862,7 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
         _real[-1] = _last
     x0, x1, y0, y1 = 44, 900, 152, 860
     _rv = [c for c in _real if float(c.get("h") or 0) != float(c.get("l") or 0)]
-    if len(_rv) >= 12:
+    if len(_real) >= 4:
         hi, lo = _band(_real)
         _sp = hi - lo
         for _v in (_a, _b):
@@ -855,7 +883,7 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
             d.text((x1 + 26, gy - 8), _px(hi - (hi - lo) * k / 3), font=_f(15), fill=(96, 108, 124))
         _n = len(_real)
         step = (x1 - x0) / max(1, _n)
-        bw = max(3.0, min(step * 0.72, 40))
+        bw = max(3.0, min(step * 0.62, 13))
         vmax = max((float(c.get("v") or 0) for c in _real), default=0.0) or 1.0
         xs = []
         ov = Image.new("RGBA", (w, h), (0, 0, 0, 0))
@@ -934,6 +962,12 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
                 if _hh >= _ll > 0 and _oo > 0 and _cc > 0:
                     _cbars.append((_oo, _hh, _ll, _cc))
         _cndl = len(_cbars) >= 12
+        if _cndl and price_px > 0 and _vals:
+            _lc = _vals[-1]
+            if _lc > 0 and not (0.8 < _lc / price_px < 1.25):
+                _k = price_px / _lc
+                _vals = [v * _k for v in _vals]
+                _cbars = [(o * _k, hh * _k, ll * _k, c * _k) for (o, hh, ll, c) in _cbars]
         hi = max(_vals)
         lo = min(_vals)
         if _a > 0:
@@ -1036,6 +1070,12 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
         _b.append(("выход 25/50/100%%: %.4f / %.4f / %.4f TON" % (
             float(inf.get("out25") or 0), float(inf.get("out50") or 0),
             float(inf.get("out100") or 0)), _wt))
+    if inf.get("buys") or inf.get("sells"):
+        _b.append(("▲ %s · ▼ %s" % (inf.get("buys") or 0, inf.get("sells") or 0), _wt))
+    if inf.get("top10") is not None:
+        _b.append(("топ-10 %.1f%%" % float(inf["top10"]), _wt))
+    if inf.get("lp") is not None:
+        _b.append(("LP %.0f%%" % float(inf["lp"]), _gr))
     if inf.get("holders"):
         _b.append(("{:,}".format(int(inf["holders"])).replace(",", " ") + " холд.", _gr))
     if inf.get("dur"):

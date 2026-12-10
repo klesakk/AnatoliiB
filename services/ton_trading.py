@@ -907,6 +907,22 @@ def _dd_excess(addr: str, t0: int) -> int:
     return total
 
 
+def _dd_out(addr: str, t0: int) -> int:
+    """TON the wallet sent out after t0 (swap value and gas)."""
+    try:
+        r = ton._get("/v2/blockchain/accounts/%s/transactions" % addr,
+                     {"limit": 20}, 2, 0) or {}
+    except Exception:
+        return 0
+    total = 0
+    for t in (r.get("transactions") or []):
+        if int(t.get("utime") or 0) < t0:
+            continue
+        for o in (t.get("out_msgs") or []):
+            total += int(o.get("value") or 0)
+    return total
+
+
 def _dd_paid(addr: str, t0: int) -> int:
     """TON actually paid out by a swap after t0 (payout ops only)."""
     try:
@@ -1020,6 +1036,7 @@ def sell_dedust(conn, cfg, wallet_id, mint, amount_raw, slip_bps=300):
               me=row["address"], have=have)
     h = r.get("hash") or ""
     filled = 0
+    cur = before
     t0 = int(time.time()) - 1
     for _j in range(14):
         time.sleep(0.7 if _j < 7 else 1.2)
@@ -1027,12 +1044,13 @@ def sell_dedust(conn, cfg, wallet_id, mint, amount_raw, slip_bps=300):
             cur = int(ton.balance(row["address"]) * NANO)
         except Exception:
             continue
-        filled = _dd_paid(row["address"], t0)
-        if filled <= 0 and cur > have + 1_000_000:
-            filled = cur - before
-        if filled > 0:
+        _paid = _dd_paid(row["address"], t0)
+        if _paid > 0:
+            filled = _paid + _dd_excess(row["address"], t0) - _dd_out(row["address"], t0)
             break
-    if filled <= 0:
+    if filled == 0 and cur > before:
+        filled = cur - before
+    if filled == 0:
         raise SwapError("TON не пришёл от продажи dedust")
     return {"hash": h, "wallet": row["address"], "filled": filled,
             "out_raw": filled}
@@ -1056,34 +1074,23 @@ def _venue(mint: str) -> str:
     hit = _VENUE.get(mint)
     if hit and time.time() - hit[0] < 300:
         return hit[1]
-    try:
-        if dedust_pool(mint):
-            if len(_VENUE) > 500:
-                _VENUE.clear()
-            _VENUE[mint] = (time.time(), "dedust")
-            return "dedust"
-    except Exception:
-        pass
-    try:
-        if _dd_pair(mint):
-            if len(_VENUE) > 500:
-                _VENUE.clear()
-            _VENUE[mint] = (time.time(), "omni")
-            return "omni"
-    except Exception:
-        pass
     v = ""
-    ops = _ops_of(mint)
-    if ops & {DEX_BUY, DEX_SELL}:
-        v = "dex"
-    elif ops:
-        v = "presale"
-    else:
+    _p = ""
+    try:
+        _p = _dd_pair(mint)
+    except Exception:
+        _p = ""
+    if _p:
         try:
-            if dedust_pool(mint):
-                v = "dedust"
+            v = "dedust" if _dd_reserves(_p) else "omni"
         except Exception:
-            v = ""
+            v = "omni"
+    if not v:
+        ops = _ops_of(mint)
+        if ops & {DEX_BUY, DEX_SELL}:
+            v = "dex"
+        elif ops:
+            v = "presale"
     if len(_VENUE) > 500:
         _VENUE.clear()
     _VENUE[mint] = (time.time(), v)
@@ -1339,6 +1346,7 @@ def sell_omni(conn, cfg, wallet_id, mint, amount_raw, slip_bps=300):
                             payload, row["version"] or "", reserve=1_000_000))
     h = hashes[0] if hashes else ""
     filled = 0
+    cur = before
     t0 = int(time.time()) - 1
     for _j in range(14):
         time.sleep(0.7 if _j < 7 else 1.2)
@@ -1346,12 +1354,13 @@ def sell_omni(conn, cfg, wallet_id, mint, amount_raw, slip_bps=300):
             cur = int(ton.balance(row["address"]) * NANO)
         except Exception:
             continue
-        filled = _dd_paid(row["address"], t0)
-        if filled <= 0 and cur > have + 1_000_000:
-            filled = cur - before
-        if filled > 0:
+        _paid = _dd_paid(row["address"], t0)
+        if _paid > 0:
+            filled = _paid + _dd_excess(row["address"], t0) - _dd_out(row["address"], t0)
             break
-    if filled <= 0:
+    if filled == 0 and cur > before:
+        filled = cur - before
+    if filled == 0:
         raise SwapError("TON не пришёл от продажи dedust")
     return {"hash": h, "wallet": row["address"], "filled": filled,
             "out_raw": filled}
@@ -1765,9 +1774,21 @@ def sell(conn, cfg, wallet_id, mint, amount_raw, slip_bps=SLIP_BPS):
         except SwapError as _ve:
             if "вольта" not in str(_ve):
                 raise
+            _VENUE.pop(mint, None)
             return sell_omni(conn, cfg, wallet_id, mint, amount_raw, slip_bps)
     if _v0 == "omni":
-        return sell_omni(conn, cfg, wallet_id, mint, amount_raw, slip_bps)
+        try:
+            return sell_omni(conn, cfg, wallet_id, mint, amount_raw, slip_bps)
+        except Exception:
+            _VENUE.pop(mint, None)
+            _pp = ""
+            try:
+                _pp = _dd_pair(mint)
+            except Exception:
+                _pp = ""
+            if not _pp:
+                raise
+            return sell_dedust(conn, cfg, wallet_id, mint, amount_raw, slip_bps)
     row, phrase = _phrase(conn, cfg, wallet_id)
     if int(amount_raw) <= 0:
         raise SwapError("нулевой объём")

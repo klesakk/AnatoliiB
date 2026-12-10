@@ -1,35 +1,57 @@
-import pathlib
-P = pathlib.Path("tg.py")
-s = P.read_text(encoding="utf-8")
+p = "/opt/pumprdr/tg.py"
+s = open(p).read()
 
-old = '''    meta, usd, ex, _p0 = await asyncio.gather(_meta(), _usd(), _ex(), _px())
-    px = float(_p0 or ex.get("price") or 0)'''
-assert s.count(old) == 1, "px"
-s = s.replace(old, '''    meta, usd, ex = await asyncio.gather(_meta(), _usd(), _ex())
-    px = float(ex.get("price") or 0)''')
-
-old = '''    async def _ex():
+old = '''    if (TT._CURVE_C.get(mint) or (0, False))[1]:
+        ex = (_EXC.get(mint) or (0, {}))[1] or {}
+    else:
         try:
-            return await asyncio.to_thread(TI.extra, mint)
+            ex = await asyncio.wait_for(_ex(), 2.0)
         except Exception:
-            return {}'''
-assert s.count(old) == 1, "ex"
-s = s.replace(old, '''    async def _ex():
-        hit = _EXC.get(mint)
-        if hit and time.time() - hit[0] < 45:
-            return hit[1]
+            ex = (_EXC.get(mint) or (0, {}))[1] or {}'''
+assert s.count(old) == 1
+s = s.replace(old, '''    _bl = 0.0
+    _pt1 = 0.0
+    if (TT._CURVE_C.get(mint) or (0, False))[1]:
+        ex = (_EXC.get(mint) or (0, {}))[1] or {}
+    else:
+        _r1, _r2, _r3 = await asyncio.gather(
+            asyncio.wait_for(_ex(), 2.0), _bal(),
+            asyncio.to_thread(Pos.current_price_ton, pos), return_exceptions=True)
+        ex = _r1 if isinstance(_r1, dict) else ((_EXC.get(mint) or (0, {}))[1] or {})
         try:
-            v = await asyncio.to_thread(TI.extra, mint)
+            _bl = float(_r2)
         except Exception:
-            v = {}
-        _EXC[mint] = (time.time(), v)
-        return v''')
+            _bl = 0.0
+        try:
+            _pt1 = float(_r3)
+        except Exception:
+            _pt1 = 0.0''')
 
-old = '''async def pos_metrics(uid: int, pid: int, tf: str = "15"):'''
-assert s.count(old) == 1, "anchor"
-s = s.replace(old, '''_EXC: dict = {}
+old = '''    _pv = 0.0
+    try:
+        _pv = float(await asyncio.to_thread(Pos.current_price_ton, pos) or 0)
+    except Exception:
+        _pv = 0.0'''
+assert s.count(old) == 1
+s = s.replace(old, '''    _pv = _pt1
+    if _pv <= 0:
+        try:
+            _pv = float(await asyncio.to_thread(Pos.current_price_ton, pos) or 0)
+        except Exception:
+            _pv = 0.0''')
 
+old = '''    bal = 0.0
+    dec ='''
+assert s.count(old) == 1
+s = s.replace(old, '''    bal = _bl
+    dec =''')
 
-async def pos_metrics(uid: int, pid: int, tf: str = "15"):''')
-P.write_text(s, encoding="utf-8")
-print("patched fast")
+for a, b in (('asyncio.to_thread(CH.resolve, mint, "ton"), 4.0)', 'asyncio.to_thread(CH.resolve, mint, "ton"), 2.5)'),
+             ('asyncio.to_thread(CH.candles, pool, tf, 90, "ton"), 4.5)', 'asyncio.to_thread(CH.candles, pool, tf, 90, "ton"), 3.0)'),
+             ('asyncio.to_thread(CH.candles, pool, _alt, 90, "ton"), 2.5)', 'asyncio.to_thread(CH.candles, pool, _alt, 90, "ton"), 2.0)'),
+             ('asyncio.to_thread(CH._dex_candles, pool, tf, 90), 3.0)', 'asyncio.to_thread(CH._dex_candles, pool, tf, 90), 2.0)')):
+    assert s.count(a) == 1, a
+    s = s.replace(a, b)
+
+open(p, "w").write(s)
+print("patched")
