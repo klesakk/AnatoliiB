@@ -285,9 +285,25 @@ def resolve_jetton(a: str) -> str:
             return addr_friendly(deep[0])
     raise TonError("TON-адрес не читается")
 
+_BAL_C: dict = {}
+
+
 def balance(addr: str) -> float:
-    d = _get(f"/v2/accounts/{raw(addr)}", ttl=8)
-    return int(d["balance"]) / NANO if d else 0.0
+    """Wallet balance in TON; keeps the last known value on failure."""
+    k = raw(addr)
+    d = _get(f"/v2/accounts/{k}", ttl=8)
+    if d and "balance" in d:
+        v = int(d["balance"]) / NANO
+        _BAL_C[k] = v
+        return v
+    if k in _BAL_C:
+        return _BAL_C[k]
+    d = _get(f"/v2/accounts/{k}", ttl=0)
+    if d and "balance" in d:
+        v = int(d["balance"]) / NANO
+        _BAL_C[k] = v
+        return v
+    return 0.0
 
 def jettons(addr: str, limit: int = 100) -> list:
     d = _get(f"/v2/accounts/{raw(addr)}/jettons", {"limit": int(limit)}, ttl=4)

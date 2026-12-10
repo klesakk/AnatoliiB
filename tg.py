@@ -1340,6 +1340,9 @@ async def screen_balance(bot: Bot, uid: int, chat_id: int):
         [Btn("Меню", "m:main", "home")]]))
 
 async def screen_positions(bot: Bot, uid: int, chat_id: int, page: int = 0):
+    if not _PW_ON[0]:
+        _PW_ON[0] = True
+        asyncio.create_task(_pnl_warm())
     STATE_DATA.setdefault(uid, {})["scr"] = "pos"
     def work():
         c = _conn()
@@ -1379,7 +1382,7 @@ async def screen_positions(bot: Bot, uid: int, chat_id: int, page: int = 0):
         def one(p):
             spent = (p["spent_lamports"] or 0) / LAMPORTS
             hit = _PNLC.get(p["id"])
-            if hit and time.time() - hit[0] < 30:
+            if hit and time.time() - hit[0] < 180:
                 return spent, hit[1], hit[2]
             try:
                 cur_ton = float(Pos.current_price_ton(p) or 0)
@@ -1422,7 +1425,8 @@ async def screen_positions(bot: Bot, uid: int, chat_id: int, page: int = 0):
                 tval += spent * (1 + dd / 100)
             _dlt = spent * dd / 100
             _dt = (" · %s%s" % ("+" if _dlt >= 0 else "−", sol_str(abs(_dlt)))) if pnl else ""
-            kb2.append([Btn("#%d %s · %s%s" % (p["id"], short(p["mint"], 4), pnl or "—", _dt),
+            kb2.append([Btn("#%d %s · %s%s" % (
+                p["id"], (_SYM.get(p["mint"]) or short(p["mint"], 4))[:12], pnl or "—", _dt),
                             "p:%d" % p["id"], "coin", "primary")])
         if tsp:
             tp = (tval - tsp) / tsp * 100
@@ -1448,7 +1452,7 @@ async def screen_positions(bot: Bot, uid: int, chat_id: int, page: int = 0):
         hit = _PNLC.get(p["id"])
         if hit:
             _vals.append(((p["spent_lamports"] or 0) / LAMPORTS, hit[1], hit[2]))
-            if time.time() - hit[0] >= 30:
+            if time.time() - hit[0] >= 120:
                 _need = True
         else:
             _vals.append(((p["spent_lamports"] or 0) / LAMPORTS, "", 0.0))
@@ -1456,6 +1460,7 @@ async def screen_positions(bot: Bot, uid: int, chat_id: int, page: int = 0):
     _o, _k = _paint(_vals)
     await render(bot, chat_id, uid, "\n".join(_o) + _tail,
                  InlineKeyboardMarkup(inline_keyboard=_k))
+    asyncio.create_task(_card_warm(uid, [p["id"] for p in part[:3]]))
     if _need:
         try:
             _v2 = await asyncio.to_thread(_calc, part)
@@ -4836,6 +4841,72 @@ def _hold(meta: dict) -> int:
     return v
 
 
+_FXC: dict = {}
+_SYM: dict = {}
+_PW_ON = [False]
+
+
+async def _card_warm(uid: int, pids: list) -> None:
+    """Precompute card metrics so opening from the list is instant."""
+    for pid in pids:
+        if any(k.startswith("%d:" % pid) for k in _METRICS):
+            continue
+        try:
+            await pos_metrics(uid, pid)
+        except Exception:
+            pass
+
+
+async def _pnl_warm():
+    """Keep list prices and symbols warm for open positions."""
+    await asyncio.sleep(4)
+    while True:
+        try:
+            def _rows():
+                c = _conn()
+                try:
+                    return [dict(r) for r in c.execute(
+                        "SELECT * FROM positions WHERE status = 'open'"
+                        " ORDER BY id DESC LIMIT 24")]
+                finally:
+                    c.close()
+            rows = await asyncio.to_thread(_rows)
+            for p in rows:
+                h = _PNLC.get(p["id"])
+                if h and time.time() - h[0] < 90:
+                    continue
+                try:
+                    cur = float(await asyncio.to_thread(Pos.current_price_ton, p) or 0)
+                    ent = float(p["entry_price"] or 0)
+                    if not ent:
+                        ent = float(await asyncio.to_thread(
+                            Pos.entry_price, p["spent_lamports"], p["amount_raw"],
+                            p["token_decimals"] or 9) or 0)
+                    if cur and ent:
+                        dd = (cur - ent) / ent * 100
+                        _PNLC[p["id"]] = (time.time(), " %s%.0f%%"
+                                          % ("+" if dd >= 0 else "", dd), dd)
+                except Exception:
+                    pass
+            for p in rows:
+                m = p["mint"]
+                if m in _SYM:
+                    continue
+                _SYM[m] = ""
+                try:
+                    _h = _FXC.get(m)
+                    d = _h[1] if _h else (await asyncio.to_thread(TI.fetch, m) or {})
+                    bt = ((d.get("pair") or {}).get("baseToken") or {})
+                    nm = (bt.get("symbol") or d.get("symbol") or d.get("name") or "").strip()
+                    if nm:
+                        _SYM[m] = nm[:14]
+                except Exception:
+                    pass
+        except Exception:
+            pass
+        await asyncio.sleep(20)
+
+
 async def pos_metrics(uid: int, pid: int, tf: str = "15"):
     key = "%d:%s" % (pid, tf)
     hit = _METRICS.get(key)
@@ -4918,12 +4989,23 @@ async def pos_metrics(uid: int, pid: int, tf: str = "15"):
     if (TT._CURVE_C.get(mint) or (0, False))[1]:
         ex = (_EXC.get(mint) or (0, {}))[1] or {}
     else:
-        _r1, _r2 = await asyncio.gather(
-            asyncio.wait_for(_ex(), 2.0), _bal(), return_exceptions=True)
-        try:
-            _fx = await asyncio.wait_for(asyncio.to_thread(TI.fetch, mint), 3.0) or {}
-        except Exception:
-            _fx = {}
+        async def _fxg():
+            _h = _FXC.get(mint)
+            if _h and time.time() - _h[0] < 300:
+                return _h[1]
+            try:
+                _v = await asyncio.wait_for(asyncio.to_thread(TI.fetch, mint), 2.0) or {}
+            except Exception:
+                _v = {}
+            if _v:
+                if len(_FXC) > 400:
+                    _FXC.clear()
+                _FXC[mint] = (time.time(), _v)
+            return _v
+
+        _r1, _r2, _r3 = await asyncio.gather(
+            asyncio.wait_for(_ex(), 1.5), _bal(), _fxg(), return_exceptions=True)
+        _fx = _r3 if isinstance(_r3, dict) else ((_FXC.get(mint) or (0, {}))[1])
         ex = _r1 if isinstance(_r1, dict) else ((_EXC.get(mint) or (0, {}))[1] or {})
         try:
             _bl = float(_r2)
@@ -5013,72 +5095,46 @@ async def pos_metrics(uid: int, pid: int, tf: str = "15"):
     closes = []
     if time.time() - (_CLOSES.get("_at:" + mint) or 0) > 45:
         try:
-            def _smp0():
-                _c0 = _conn()
+            async def _src(fn, *a):
                 try:
-                    return Pos.candles_from_samples(_c0, mint, int(tf))
-                finally:
-                    _c0.close()
-            _s0 = await asyncio.to_thread(_smp0)
-            pool = ex.get("pair") or ""
-            if not pool:
+                    return await asyncio.wait_for(asyncio.to_thread(fn, *a), 2.2)
+                except Exception:
+                    return []
+
+            async def _smp0():
+                pool = ex.get("pair") or ""
                 data = _s0
-            elif False:
-                data = _s0
-            else:
-                try:
-                    pool = await asyncio.wait_for(
-                        asyncio.to_thread(CH.resolve, mint, "ton"), 1.8)
-                except Exception:
-                    pool = ""
-                try:
-                    data = (await asyncio.wait_for(
-                        asyncio.to_thread(CH.candles, pool, tf, 90, "ton"), 3.0)) if pool else []
-                except Exception:
-                    data = []
-                if len(data) < 12 and len(_s0) > len(data):
-                    data = _s0
-                if len(data) < 12 and pool:
-                    for _alt in ("5", "15", "1"):
-                        if str(_alt) == str(tf):
-                            continue
-                        try:
-                            _d2 = await asyncio.wait_for(
-                                asyncio.to_thread(CH.candles, pool, _alt, 90, "ton"), 1.5)
-                        except Exception:
-                            _d2 = []
-                        _k2 = max(1, int(CH._SECS.get(tf, 900) / CH._SECS.get(_alt, 60)))
-                        if _d2 and _k2 > 1:
-                            _d2 = CH._agg(_d2, _k2)
-                        if len(_d2) > len(data):
-                            data = _d2
-                        if len(data) >= 12:
-                            break
-                        if len(data) >= 4:
-                            break
-            if len(data) < 12 and pool:
-                try:
-                    _d3 = await asyncio.wait_for(
-                        asyncio.to_thread(CH._dex_candles, pool, tf, 90), 2.0)
-                except Exception:
-                    _d3 = []
-                if len(_d3) > len(data):
-                    data = _d3
-            if len(data) < 12:
-                _p2 = ""
-                try:
-                    _p2 = await asyncio.wait_for(
-                        asyncio.to_thread(CH.resolve, mint, "ton"), 1.8)
-                except Exception:
+                if pool:
+                    if len(_s0) < 12:
+                        _r = await asyncio.gather(
+                            _src(CH.candles, pool, tf, 90, "ton"),
+                            _src(CH._dex_candles, pool, tf, 90))
+                        for _d in _r:
+                            if len(_d) > len(data):
+                                data = _d
+                        if len(data) < 12:
+                            for _alt in ("5", "15", "1"):
+                                if str(_alt) == str(tf):
+                                    continue
+                                _d2 = await _src(CH.candles, pool, _alt, 90, "ton")
+                                _k2 = max(1, int(CH._SECS.get(tf, 900) / CH._SECS.get(_alt, 60)))
+                                if _d2 and _k2 > 1:
+                                    _d2 = CH._agg(_d2, _k2)
+                                if len(_d2) > len(data):
+                                    data = _d2
+                                if len(data) >= 12:
+                                    break
+                if not data and pool:
                     _p2 = ""
-                if _p2 and _p2 != pool:
                     try:
-                        _d4 = await asyncio.wait_for(
-                            asyncio.to_thread(CH.candles, _p2, tf, 90, "ton"), 2.2)
+                        _p2 = await asyncio.wait_for(
+                            asyncio.to_thread(CH.resolve, mint, "ton"), 1.5)
                     except Exception:
-                        _d4 = []
-                    if len(_d4) > len(data):
-                        data = _d4
+                        _p2 = ""
+                    if _p2 and _p2 != pool:
+                        _d4 = await _src(CH.candles, _p2, tf, 90, "ton")
+                        if len(_d4) > len(data):
+                            data = _d4
             if not data and spent and tok:
                 _ep0 = spent / tok
                 _cp0 = _ep0 * (1 + (pnl or 0) / 100)
@@ -5220,9 +5276,10 @@ async def ton_pos_card(uid: int, pid: int, sig: str = "", fresh: bool = False):
         _CHART_AT.pop("c:%d" % pid, None)
     _mk = "%d:15" % pid
     _hitm = _METRICS.get(_mk)
-    if _hitm and time.time() - _hitm[0] < 60:
+    if _hitm:
         m = _hitm[1]
-        asyncio.create_task(pos_metrics(uid, pid))
+        if time.time() - _hitm[0] > 20:
+            asyncio.create_task(pos_metrics(uid, pid))
     else:
         m = await pos_metrics(uid, pid)
     if not m:

@@ -171,8 +171,12 @@ def _dex_candles(pool: str, tf: str = "15", limit: int = 80) -> list:
         if not buckets:
             return []
         keys = sorted(buckets)
-        end = max(keys[-1], int(time.time()) - int(time.time()) % st)
-        start = end - (limit - 1) * st
+        if len(keys) >= 12:
+            end = max(keys[-1], int(time.time()) - int(time.time()) % st)
+            start = end - (limit - 1) * st
+        else:
+            end = keys[-1]
+            start = max(keys[0], end - (limit - 1) * st)
         out = []
         prev = float(buckets[keys[0]][0])
         b = start
@@ -364,7 +368,7 @@ def _tlbl(t: int, tf: str) -> str:
 
 def _xlabels(d, data, xs, y, tf) -> None:
     n = len(data)
-    if n < 8:
+    if n < 4:
         return
     k = max(1, n // 5)
     fnt = _f(11)
@@ -458,12 +462,14 @@ def _fetch(pool: str, tf: str = "15", limit: int = 80, net: str = "solana",
            tries: int = 4) -> list:
     unit, agg = _MAP.get(tf) or _MAP["15"]
     limit = min(int(limit), 1000)
+    if net == "ton":
+        tries = min(tries, 2)
     url = BASE.format(net, pool, unit)
     for i in range(tries):
         try:
             r = _gget(url, {"aggregate": agg, "limit": limit})
             if r.status_code == 429:
-                time.sleep(1.2 * (i + 1))
+                time.sleep(0.6 * (i + 1))
                 continue
             if r.status_code != 200:
                 break
@@ -501,6 +507,14 @@ def candles(pool: str, tf: str = "15", limit: int = 80, net: str = "solana",
         _ttl = 120 if len(hit[1]) >= 20 else 45
         if time.time() - hit[0] < _ttl:
             return hit[1]
+    if net == "ton" and not fresh:
+        _df, _daf = _disk_get(net, pool, tf)
+        if _df and len(_df) >= 12:
+            _CACHE[key] = (time.time(), _df)
+            if _daf > 45:
+                threading.Thread(target=_bg_refresh, args=(pool, tf, limit, net),
+                                 daemon=True).start()
+            return _df
     if net == "ton":
         _g0 = _gt_ohlcv(pool, tf, limit)
         if _g0:
@@ -524,16 +538,23 @@ def candles(pool: str, tf: str = "15", limit: int = 80, net: str = "solana",
     data = []
     forced = _FORCE.get(tf)
     if forced:
-        base_f = _fetch(pool, forced[0], 1000, net)
-        if base_f:
-            data = _agg(base_f, forced[1])[-limit:]
+        _sb, _sba = _disk_get(net, pool, forced[0])
+        if len(_sb) >= 12:
+            data = _agg(_sb, forced[1])[-limit:]
+            if _sba > 45:
+                threading.Thread(target=_bg_refresh, args=(pool, forced[0], 300, net),
+                                 daemon=True).start()
+        else:
+            base_f = _fetch(pool, forced[0], 300, net)
+            if base_f:
+                data = _agg(base_f, forced[1])[-limit:]
     if not data:
         data = _fetch(pool, tf, limit, net)
-    if len(data) < 24 and net == "ton":
+    if len(data) < 24 and net == "ton" and not (forced and data):
         _sm = _samples(pool, tf, limit)
         if len(_sm) > len(data):
             data = _sm
-    if len(data) < _MIN_OK:
+    if len(data) < _MIN_OK and not (forced and data):
         sub = _SUB_TF.get(tf)
         k = _SUB_K.get(tf, 0)
         if sub and k:
@@ -542,7 +563,7 @@ def candles(pool: str, tf: str = "15", limit: int = 80, net: str = "solana",
                 agg = _agg(base, k)[-limit:]
                 if len(agg) > len(data):
                     data = agg
-    if len(data) < 12 and net == "ton":
+    if len(data) < 12 and net == "ton" and not (forced and data):
         base = _ton_candles(pool, "1", 500, pages=4)
         k = max(1, int(_SECS.get(tf, 900) / 60))
         if base:
@@ -883,7 +904,7 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
             d.text((x1 + 26, gy - 8), _px(hi - (hi - lo) * k / 3), font=_f(15), fill=(96, 108, 124))
         _n = len(_real)
         step = (x1 - x0) / max(1, _n)
-        bw = max(3.0, min(step * 0.62, 13))
+        bw = max(2.0, min(step * 0.62, 13))
         vmax = max((float(c.get("v") or 0) for c in _real), default=0.0) or 1.0
         xs = []
         ov = Image.new("RGBA", (w, h), (0, 0, 0, 0))
@@ -908,6 +929,14 @@ def pos_chart(data, entry: float, cur: float, sym: str, tf: str = "15", pnl: flo
                              fill=(52, 226, 130, 105) if cl >= o_ else (240, 88, 72, 95))
         img = Image.alpha_composite(img.convert("RGBA"), ov).convert("RGB")
         d = ImageDraw.Draw(img)
+        if _n >= 1:
+            _cl = [(xs[_i4], _y(float(_c4["c"]))) for _i4, _c4 in enumerate(_real)]
+            if len(_cl) > 1:
+                d.line(_cl, fill=acc, width=3, joint="curve")
+            elif _cl:
+                d.line([(x0, _cl[0][1]), (x1, _cl[0][1])], fill=acc, width=3)
+            for _p4 in _cl:
+                d.ellipse([_p4[0] - 3, _p4[1] - 3, _p4[0] + 3, _p4[1] + 3], fill=acc)
         if _a > 0:
             if lo <= _a <= hi:
                 ey = _y(_a)
@@ -1400,7 +1429,8 @@ def pos_png(pnl_pct: float, spent: float, tokens: float, unit: str, sym: str, si
             _a = vals[0]
         if not _b and vals:
             _b = vals[-1]
-        _flat = (not vals) or (max(vals) - min(vals)) <= max(vals) * 0.0015
+        _flat = ((not vals) or (max(vals) - min(vals)) <= max(vals) * 0.0015
+                 or len(vals) < 8)
         if _flat and not _cndl:
             import math as _m
             _s = _a or _b or 1.0
@@ -1421,7 +1451,7 @@ def pos_png(pnl_pct: float, spent: float, tokens: float, unit: str, sym: str, si
                 vals.append(_b)
             else:
                 vals[-1] = _b
-        if len(vals) > 2:
+        if len(vals) >= 2:
             lo = min(min(vals), _a or min(vals), _b or min(vals))
             hi = max(max(vals), _a or max(vals), _b or max(vals))
             if hi - lo <= (hi or 1.0) * 0.0012:
@@ -1608,7 +1638,7 @@ def png(data: list, mint: str, tf: str, meta: dict | None = None, w: int = 1000,
     thin = sum(1 for c in data if not c.get("f")
                and float(c.get("h") or 0) != float(c.get("l") or 0)) < 4
     if thin:
-        real = data
+        real = _rl
         n = len(real)
         step = (right - left) / max(n, 1)
         off = step / 2
@@ -1635,7 +1665,7 @@ def png(data: list, mint: str, tf: str, meta: dict | None = None, w: int = 1000,
         d = ImageDraw.Draw(img)
         _xlabels(d, real, xs, bot - 15, tf)
     else:
-        real = [c for c in data if float(c.get("h") or 0) > 0] or data
+        real = _rl
         n = len(real)
         step = (right - left) / max(n, 1)
         off = step / 2
@@ -1663,6 +1693,9 @@ def png(data: list, mint: str, tf: str, meta: dict | None = None, w: int = 1000,
         d = ImageDraw.Draw(img)
         _xlabels(d, real, xs, bot - 15, tf)
 
+    if len(real) > 1:
+        _pl = [(xs[_j5], y(_c5["c"])) for _j5, _c5 in enumerate(real)]
+        d.line(_pl, fill=accent, width=2)
     last = data[-1]
     ly = min(max(y(last["c"]), top + 14), bot - 14)
     d.line([(left, ly), (right, ly)], fill=accent, width=1)
@@ -1820,7 +1853,7 @@ def _live_pools() -> list:
     try:
         c = sqlite3.connect(_db_path(), timeout=5)
         c.row_factory = sqlite3.Row
-        rows = c.execute("SELECT mint, ex FROM positions WHERE status = 'open'"
+        rows = c.execute("SELECT mint FROM positions WHERE status = 'open'"
                          " ORDER BY id DESC LIMIT 8").fetchall()
         c.close()
     except Exception:
@@ -1828,7 +1861,7 @@ def _live_pools() -> list:
     for r in rows:
         p = ""
         try:
-            p = (json.loads(r["ex"] or "{}") or {}).get("pair") or ""
+            p = ((json.loads(r["ex"] or "{}") or {}).get("pair") or "") if "ex" in r.keys() else ""
         except Exception:
             p = ""
         if not p:
