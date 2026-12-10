@@ -1633,6 +1633,21 @@ def png(data: list, mint: str, tf: str, meta: dict | None = None, w: int = 1000,
 
     os.makedirs(DIR, exist_ok=True)
     path = f"{DIR}/{mint}_{tf}.jpg"
+    _lu = str(meta.get("img") or "")
+    if _lu:
+        try:
+            _li = _net_img(_lu)
+            if _li is not None:
+                _ls = 62
+                _lc = _cover(_li.convert("RGB"), _ls, _ls)
+                _lm = Image.new("L", (_ls, _ls), 0)
+                ImageDraw.Draw(_lm).rounded_rectangle([0, 0, _ls, _ls], 14, fill=255)
+                _lx, _ly = w - _ls - 26, h - _ls - 24
+                img.paste(_lc, (_lx, _ly), _lm)
+                ImageDraw.Draw(img).rounded_rectangle(
+                    [_lx, _ly, _lx + _ls, _ly + _ls], 14, outline=(44, 54, 68), width=2)
+        except Exception:
+            pass
     img.save(path, "JPEG", quality=84)
     return path
 

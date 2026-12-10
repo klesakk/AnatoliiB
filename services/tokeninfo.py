@@ -692,6 +692,33 @@ def _local_search(q: str, limit: int = 8) -> list:
             for _, a in hits[:limit]]
 
 
+def _enrich(rows: list) -> list:
+    """Fills liquidity/FDV/volume from dexscreener when rows are empty."""
+    if not any((r.get("liq") or 0) <= 0 for r in rows):
+        return rows
+    from concurrent.futures import ThreadPoolExecutor
+
+    def one(r):
+        if (r.get("liq") or 0) > 0:
+            return r
+        try:
+            at = (_ds_pool(r["mint"]) or {}).get("attributes") or {}
+            r["liq"] = _f(at.get("reserve_in_usd")) or r.get("liq") or 0.0
+            r["fdv"] = _f(at.get("fdv_usd")) or r.get("fdv") or 0.0
+            r["vol"] = _f((at.get("volume_usd") or {}).get("h24")) or r.get("vol") or 0.0
+            ch = _f((at.get("price_change_percentage") or {}).get("h24"))
+            if ch:
+                r["chg24"] = ch
+            if not r.get("price") or r.get("price") == "?":
+                r["price"] = at.get("base_token_price_usd") or r.get("price")
+        except Exception:
+            pass
+        return r
+
+    with ThreadPoolExecutor(8) as ex:
+        return list(ex.map(one, rows))
+
+
 def search(q: str, limit: int = 8, chain: str = "") -> list:
     k = ((q or "").strip().lower(), chain)
     h = _SR.get(k)
@@ -699,12 +726,14 @@ def search(q: str, limit: int = 8, chain: str = "") -> list:
         return h[1]
     local = _local_search(q, limit)
     if local:
+        local = _enrich(local)
         if len(_SR) > 400:
             _SR.clear()
         _SR[k] = (_t.time(), local)
         return local
     rows = _search_uncached(q, limit, chain)
     if rows:
+        rows = _enrich(rows)
         if len(_SR) > 400:
             _SR.clear()
         _SR[k] = (_t.time(), rows)

@@ -662,7 +662,7 @@ _VENUE: dict = {}
 
 
 def _venue(mint: str) -> str:
-    """Где торгуется токен: pool (реальный пул), presale (кривая) или dex."""
+    """Where the token trades: pool, presale curve or external dex."""
     hit = _VENUE.get(mint)
     if hit and time.time() - hit[0] < 300:
         return hit[1]

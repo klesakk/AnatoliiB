@@ -3803,6 +3803,7 @@ async def show_card(bot: Bot, uid: int, chat_id: int, mint: str):
                 tx = (pair.get("txns") or {}).get("h24") or {}
                 meta = {
                     "sym": (pair.get("baseToken") or {}).get("symbol") or "?",
+                    "img": (pair.get("info") or {}).get("imageUrl") or "",
                     "chg": f"{chg:+.2f}%", "chg_up": chg >= 0,
                     "fdv": TI.compact(pair.get("fdv") or 0),
                     "liq": TI.compact((pair.get("liquidity") or {}).get("usd") or 0),

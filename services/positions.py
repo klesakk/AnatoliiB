@@ -144,7 +144,7 @@ _PC: dict = {}
 
 
 def current_price_ton(row) -> float:
-    """Цена в TON за жетон с коротким кэшем по минту."""
+    """Price in TON per jetton with a short per-mint cache."""
     mint = _get(row, "mint")
     if not mint:
         return 0.0
