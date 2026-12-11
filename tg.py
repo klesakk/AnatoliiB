@@ -1161,6 +1161,9 @@ async def balance_of(addr: str, chain: str = "sol") -> str:
             v = await asyncio.to_thread(ton.balance, _ha)
         else:
             v = (await asyncio.to_thread(B.snapshot, solana_client.connect(cfg.rpc_url), addr))["sol"]
+        hit = BALCACHE.get(addr)
+        if v <= 0 and hit and hit[1] > 0:
+            v = hit[1]
         BALCACHE[addr] = (_t.time(), v)
         return f"{sol_str(v)} {unit}"
     except Exception:
@@ -1238,6 +1241,9 @@ async def screen_wallet(bot: Bot, uid: int, chat_id: int, wid: int, note: str = 
     cur = STATE_DATA.get(uid, {}).get("wid") or await _active_wid(uid)
     is_cur = cur == wid
     hit = BALCACHE.get(w["address"])
+    if not hit:
+        await balance_of(w["address"], chain)
+        hit = BALCACHE.get(w["address"])
     bal = f"{sol_str(hit[1])} {unit}" if hit else "—"
     text = (f"{em('wal','👛')} <b>{w['label'] or 'Кошелёк'}</b>\n{DIV}\n"
             + (f"{note}\n{DIV}\n" if note else "")
@@ -4723,7 +4729,11 @@ async def do_sell(bot: Bot, uid: int, chat_id: int, pct: int, pid: int | None = 
             sold_part = _now if pct >= 100 else max(1, int(_now * pct / (100 - pct)))
             _st = int(row["spent_start"] or 0) or (_now + sold_part)
             _left = 0 if pct >= 100 else _now
-            _pn = int(row[3] or 0) + int(out * LAMPORTS) - sold_part
+            # при 100% pnl_lamports уже посчитан как выплата - вход
+            if pct >= 100:
+                _pn = int(row[3] or 0)
+            else:
+                _pn = int(row[3] or 0) + int(out * LAMPORTS) - sold_part
             c.execute("UPDATE positions SET pnl_lamports = ? WHERE id = ?", (_pn, pid))
             if pct >= 100:
                 c.execute("UPDATE positions SET spent_lamports = 0 WHERE id = ?", (pid,))
@@ -5036,7 +5046,16 @@ async def pos_metrics(uid: int, pid: int, tf: str = "15"):
     _pt0 = 0.0
     worth = 0.0
     gross = 0.0
-    if usd and px > 0:
+    # котировка пула важнее снапшота: по dedust-токенам он отстаёт в разы
+    _gq = 0.0
+    try:
+        _gq = float(await asyncio.to_thread(Pos.current_gross, None, pos) or 0)
+    except Exception:
+        _gq = 0.0
+    if _gq > 0:
+        gross = _gq
+        worth = gross * 0.975
+    if usd and px > 0 and gross <= 0:
         gross = tok * px / usd
         worth = gross * 0.975
     if not worth:
@@ -5062,6 +5081,22 @@ async def pos_metrics(uid: int, pid: int, tf: str = "15"):
     _ss = int(pos["spent_start"] or 0) / LAMPORTS
     _as = int(pos["amount_start"] or 0) / (10 ** dec)
     _e_ton0 = (_ss / _as) if (_ss > 0 and _as > 0) else ((spent / tok) if tok else 0.0)
+    # первые 120 с цена входа маргинальная: внешний источник цены даёт
+    # фантомный плюс на только что открытой позиции
+    _age = 1e9
+    try:
+        _ac = _conn()
+        _age = float(_ac.execute(
+            "SELECT (julianday('now') - julianday(?)) * 86400 FROM positions WHERE id = ?",
+            (pos["opened_at"], pid)).fetchone()[0] or 0.0)
+        _ac.close()
+    except Exception:
+        _age = 1e9
+    _fresh = _age < 120
+    if _fresh and _e_ton0 > 0:
+        _pv = _e_ton0
+    if (not _fresh) and tok > 0 and gross > 0:
+        _pv = gross / tok
     if _pv <= 0:
         try:
             _pv = float(_pt0 or ((px / usd) if (usd and px) else 0.0) or 0.0)
@@ -5071,6 +5106,12 @@ async def pos_metrics(uid: int, pid: int, tf: str = "15"):
         _pv = worth / tok
     if _e_ton0 > 0 and _pv > 0:
         pnl = (_pv / _e_ton0 - 1.0) * 100.0
+    if (not _fresh) and gross > 0 and tok > 0 and _pv > 0:
+        _pg = gross / tok
+        if _pg > 0 and (_pv / _pg > 1.6 or _pg / _pv > 1.6):
+            _pv = _pg
+            if _e_ton0 > 0:
+                pnl = (_pv / _e_ton0 - 1.0) * 100.0
     _pc = _PNLC.get(pid)
     if _pc and time.time() - _pc[0] < 120 and _pv <= 0:
         pnl = _pc[2]
@@ -6894,7 +6935,7 @@ def _dup(key: str, window: float = 600.0) -> bool:
 
 async def _ton_watch_loop(bot: Bot):
     import time as _t
-    await asyncio.sleep(20)
+    await asyncio.sleep(5)
     while True:
         try:
             def work():
@@ -6972,7 +7013,7 @@ async def _ton_watch_loop(bot: Bot):
                         was_ton = float(prev[0] or 0)
                     except Exception:
                         was_ton = cur
-                    if cur - was_ton >= 0.05:
+                    if cur - was_ton >= 0.01:
                         _d = cur - was_ton
                         _from, _ev, _px = "", "", 0.0
                         try:
@@ -7109,7 +7150,7 @@ async def _ton_watch_loop(bot: Bot):
                 await asyncio.to_thread(save)
         except Exception:
             pass
-        await asyncio.sleep(35)
+        await asyncio.sleep(10)
 
 def _clean_charts(max_age: float = 86400) -> None:
     try:

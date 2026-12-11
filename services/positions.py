@@ -110,6 +110,13 @@ def current_value(rpc, row) -> float:
     except Exception:
         pass
     try:
+        if TT._venue(mint) == "dedust":
+            _p = TT.dedust_pool(mint)
+            if _p:
+                return TT._dd_quote(_p, mint, mint, amt) / 1e9
+    except Exception:
+        pass
+    try:
         return TT.quote_sell(mint, amt)["ask_units"] / 1e9
     except Exception:
         pass
@@ -128,6 +135,13 @@ def current_gross(rpc, row) -> float:
     try:
         if TT.is_curve(mint):
             return TT.quote_sell_curve(mint, amt)["gross"] / 1e9
+    except Exception:
+        pass
+    try:
+        if TT._venue(mint) == "dedust":
+            _p = TT.dedust_pool(mint)
+            if _p:
+                return TT._dd_quote(_p, mint, mint, amt) / 1e9
     except Exception:
         pass
     try:

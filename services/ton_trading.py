@@ -667,6 +667,8 @@ DEDUST_ROUTER = "0:DAE153A74D894BBC32748198CD626E4F5DF4A69AD2FA56CE80FC2644B5708
 OP_VAULT_NATIVE = 0xEA06185D
 OP_VAULT_JETTON = 0xe3a0d482
 DD_GAS = 90_000_000
+DD_BUY_GAS = 75_000_000
+DD_SELL_PAD = 38_000_000
 _DD_POOL: dict = {}
 _DD_VAULT: dict = {}
 
@@ -941,11 +943,31 @@ def _dd_paid(addr: str, t0: int) -> int:
     return total
 
 
-def _dd_params():
-    from pytoniq_core import begin_cell
-    cb = begin_cell().store_uint(0x2E1CFA82, 32).end_cell()
+def _dd_payout(addr: str, t0: int) -> int:
+    """Payout TON of a sell (op 0x474F86CF) after t0. Gas refunds are not income."""
+    try:
+        r = ton._get("/v2/blockchain/accounts/%s/transactions" % addr,
+                     {"limit": 20}, 2, 0) or {}
+    except Exception:
+        return 0
+    total = 0
+    for t in (r.get("transactions") or []):
+        if int(t.get("utime") or 0) < t0:
+            continue
+        im = t.get("in_msg") or {}
+        if _dd_op(im) != 0x474F86CF:
+            continue
+        total += int(im.get("value") or 0)
+    return total
+
+
+def _dd_params(who):
+    # deadline, fulfill, reject: оба адреса обязательны, иначе остаток газа
+    # уходит в addr_none и сгорает вместо возврата excess-сообщением
+    from pytoniq_core import begin_cell, Address
+    me = Address(who)
     return (begin_cell().store_uint(int(time.time()) + 600, 32)
-            .store_address(None).store_address(None)
+            .store_address(me).store_address(me)
             .store_maybe_ref(None).store_maybe_ref(None).end_cell())
 
 
@@ -962,7 +984,7 @@ def buy_dedust(conn, cfg, wallet_id, mint, nano, slip_bps=300, quick=False):
     slip = max(2500 if nano < 50_000_000 else 500, int(slip_bps or 300))
     out = _dd_quote(pool, mint, "", nano)
     limit = max(1, out * (10000 - slip) // 10000)
-    value = nano + DD_GAS
+    value = nano + DD_BUY_GAS
     have = int(ton.balance(row["address"]) * NANO)
     if have < value + 5_000_000:
         raise SwapError("мало TON: %.4f, нужно %.4f"
@@ -975,7 +997,7 @@ def buy_dedust(conn, cfg, wallet_id, mint, nano, slip_bps=300, quick=False):
     body = (begin_cell().store_uint(OP_VAULT_NATIVE, 32).store_uint(qid, 64)
             .store_coins(nano).store_address(Address(pool)).store_uint(0, 1)
             .store_coins(limit).store_maybe_ref(None)
-            .store_ref(_dd_params()).end_cell())
+            .store_ref(_dd_params(row["address"])).end_cell())
     r = _send(phrase, row["derivation_index"], ton.addr_friendly(DEDUST_ROUTER),
               value, body, row["version"] or "", reserve=1_000_000,
               me=row["address"], have=have)
@@ -1023,35 +1045,46 @@ def sell_dedust(conn, cfg, wallet_id, mint, amount_raw, slip_bps=300):
     payload = (begin_cell().store_uint(OP_VAULT_JETTON, 32)
                .store_address(Address(pool)).store_uint(0, 1)
                .store_coins(min_out).store_maybe_ref(None)
-               .store_ref(_dd_params()).end_cell())
+               .store_ref(_dd_params(row["address"])).end_cell())
     jw = jetton_wallet(row["address"], mint)
     body = _transfer(jv, amt, row["address"], DD_GAS, payload)
     try:
         have = int(ton.balance(row["address"]) * NANO)
     except Exception:
         have = 0
-    before = have - (DD_GAS + 50_000_000)
-    r = _send(phrase, row["derivation_index"], jw, DD_GAS + 50_000_000, body,
+    before = have - (DD_GAS + DD_SELL_PAD)
+    r = _send(phrase, row["derivation_index"], jw, DD_GAS + DD_SELL_PAD, body,
               row["version"] or "", reserve=1_000_000,
               me=row["address"], have=have)
     h = r.get("hash") or ""
     filled = 0
     cur = before
     t0 = int(time.time()) - 1
-    for _j in range(14):
-        time.sleep(0.7 if _j < 7 else 1.2)
+    # окно до ~30 с: выплата приходит позже прежних 15 с
+    for _j in range(40):
+        time.sleep(0.5 if _j < 20 else 1.0)
+        _p = _dd_payout(row["address"], t0)
+        if _p > 0:
+            filled = _p
+            break
         try:
             cur = int(ton.balance(row["address"]) * NANO)
         except Exception:
-            continue
-        _paid = _dd_paid(row["address"], t0)
-        if _paid > 0:
-            filled = _paid + _dd_excess(row["address"], t0) - _dd_out(row["address"], t0)
-            break
-    if filled == 0 and cur > before:
-        filled = cur - before
+            pass
     if filled == 0:
-        raise SwapError("TON не пришёл от продажи dedust")
+        # опкод выплаты не увидели — берём любой нерефандный приход
+        filled = _dd_in(row["address"], t0)
+    if filled == 0:
+        # сообщений нет вовсе: если жетон ушёл с кошелька, сделка состоялась
+        left = -1
+        try:
+            left = token_balance(row["address"], mint)
+        except Exception:
+            left = -1
+        if 0 <= left < have_tk:
+            filled = max(1, cur - before)
+    if filled == 0:
+        raise SwapError("TON не пришёл от продажи")
     return {"hash": h, "wallet": row["address"], "filled": filled,
             "out_raw": filled}
 
@@ -1348,20 +1381,31 @@ def sell_omni(conn, cfg, wallet_id, mint, amount_raw, slip_bps=300):
     filled = 0
     cur = before
     t0 = int(time.time()) - 1
-    for _j in range(14):
-        time.sleep(0.7 if _j < 7 else 1.2)
+    # окно до ~30 с: выплата приходит позже прежних 15 с
+    for _j in range(40):
+        time.sleep(0.5 if _j < 20 else 1.0)
+        _p = _dd_payout(row["address"], t0)
+        if _p > 0:
+            filled = _p
+            break
         try:
             cur = int(ton.balance(row["address"]) * NANO)
         except Exception:
-            continue
-        _paid = _dd_paid(row["address"], t0)
-        if _paid > 0:
-            filled = _paid + _dd_excess(row["address"], t0) - _dd_out(row["address"], t0)
-            break
-    if filled == 0 and cur > before:
-        filled = cur - before
+            pass
     if filled == 0:
-        raise SwapError("TON не пришёл от продажи dedust")
+        # опкод выплаты не увидели — берём любой нерефандный приход
+        filled = _dd_in(row["address"], t0)
+    if filled == 0:
+        # сообщений нет вовсе: если жетон ушёл с кошелька, сделка состоялась
+        left = -1
+        try:
+            left = token_balance(row["address"], mint)
+        except Exception:
+            left = -1
+        if 0 <= left < have_tk:
+            filled = max(1, cur - before)
+    if filled == 0:
+        raise SwapError("TON не пришёл от продажи")
     return {"hash": h, "wallet": row["address"], "filled": filled,
             "out_raw": filled}
 

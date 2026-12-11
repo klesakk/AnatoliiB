@@ -289,20 +289,20 @@ _BAL_C: dict = {}
 
 
 def balance(addr: str) -> float:
-    """Wallet balance in TON; keeps the last known value on failure."""
+    """Wallet balance in TON; last known value on failure, never a fake 0."""
     k = raw(addr)
-    d = _get(f"/v2/accounts/{k}", ttl=8)
-    if d and "balance" in d:
-        v = int(d["balance"]) / NANO
-        _BAL_C[k] = v
-        return v
+    for _i in range(3):
+        try:
+            d = _get(f"/v2/accounts/{k}", ttl=8 if _i == 0 else 0, attempts=2)
+        except Exception:
+            d = None
+        if d and "balance" in d:
+            v = int(d["balance"]) / NANO
+            _BAL_C[k] = v
+            return v
+        time.sleep(0.4 * (_i + 1))
     if k in _BAL_C:
         return _BAL_C[k]
-    d = _get(f"/v2/accounts/{k}", ttl=0)
-    if d and "balance" in d:
-        v = int(d["balance"]) / NANO
-        _BAL_C[k] = v
-        return v
     return 0.0
 
 def jettons(addr: str, limit: int = 100) -> list:
